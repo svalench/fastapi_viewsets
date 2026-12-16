@@ -17,8 +17,10 @@ class TestMissingCoverage:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_annotation_exception"
@@ -54,8 +56,10 @@ class TestMissingCoverage:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_annotation_exception_other"
@@ -91,8 +95,10 @@ class TestMissingCoverage:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_annotation_exception"
@@ -128,8 +134,10 @@ class TestMissingCoverage:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_annotation_exception_other"

@@ -336,10 +336,11 @@ async def test_b5_tortoise_create_with_none_pk(tmp_path):
 
 try:
     from tortoise import fields
+    from tests.tortoise_compat import PRIMARY_KEY
     from tortoise.models import Model as _TortoiseModel
 
     class RegTortoiseModel(_TortoiseModel):
-        id = fields.IntField(pk=True)
+        id = fields.IntField(**PRIMARY_KEY)
         name = fields.CharField(max_length=255, unique=True)
 
         class Meta:

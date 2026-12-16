@@ -1,11 +1,11 @@
 """Asynchronous CRUD viewset for SQLAlchemy 2.x and Tortoise ORM."""
 
-from __future__ import annotations
+from inspect import isawaitable
+from typing import Any, Optional, TypeVar, Union
 
-from typing import Any, Dict, List, Optional, TypeVar, Union
-
-from fastapi import Body, Depends, Query, Request
+from fastapi import Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+from starlette import status
 
 from fastapi_viewsets._compat import model_to_dict
 from fastapi_viewsets.async_utils import (
@@ -17,13 +17,15 @@ from fastapi_viewsets.async_utils import (
 )
 from fastapi_viewsets.view import View
 
+_CREATE_BODY = Body(...)
+_UPDATE_BODY = Body(...)
+
 # Type variables for generic types
 ModelType = TypeVar("ModelType")
 ResponseModelType = TypeVar("ResponseModelType", bound=BaseModel)
 
 
 async def _resolve(value):
-    from inspect import isawaitable
 
     return await value if isawaitable(value) else value
 
@@ -51,7 +53,7 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
     # CRUD handlers
     # ------------------------------------------------------------------
 
-    async def list(
+    async def list(  # noqa: PLR0917 - preserve public positional arguments
         self,
         limit: int = Query(10, ge=0, le=10000),
         offset: int = Query(0, ge=0),
@@ -59,7 +61,7 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
         ordering: Optional[str] = None,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Union[List[ModelType], Dict[str, Any]]:
+    ) -> Union[list[ModelType], dict[str, Any]]:
         """List items with pagination, search, ordering and filters (async).
 
         Query parameters (behaviour is driven by the response schema's
@@ -103,9 +105,6 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
     ) -> ModelType:
         """Retrieve a single item by ID (async)."""
         if id is None or (isinstance(id, str) and id.strip() == ""):
-            from fastapi import HTTPException
-            from starlette import status
-
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Element id cannot be empty",
@@ -117,7 +116,7 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
 
     async def create_element(
         self,
-        item: ResponseModelType = Body(...),
+        item: ResponseModelType = _CREATE_BODY,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
     ) -> ModelType:
@@ -137,7 +136,7 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
     async def update_element(
         self,
         id: Union[int, str],
-        item: ResponseModelType = Body(...),
+        item: ResponseModelType = _UPDATE_BODY,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
         partial: bool = False,
@@ -176,7 +175,7 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
         id: Union[int, str],
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Dict[str, Union[bool, str]]:
+    ) -> dict[str, Union[bool, str]]:
         """Delete an item by ID (async)."""
         self._check_permissions(request, "DELETE")
         existing = None
@@ -204,11 +203,9 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
         id: Union[int, str],
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Dict[str, Union[bool, str]]:
+    ) -> dict[str, Union[bool, str]]:
         """Restore a soft-deleted item; active or missing IDs return 404."""
         if self.soft_delete is None:
-            from fastapi import HTTPException
-
             raise HTTPException(status_code=404, detail="Soft deletion is not enabled")
         self._check_permissions(request, "RESTORE")
         result = await self.orm_adapter.restore_element_async(
@@ -226,7 +223,5 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
             model, session, parent_id, **options
         )
         if parent is None:
-            from fastapi import HTTPException
-
             raise HTTPException(status_code=404, detail="Parent not found")
         return parent

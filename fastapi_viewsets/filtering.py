@@ -31,11 +31,10 @@ All configuration is optional; without a ``ListConfig`` the LIST
 endpoint behaves exactly as before (backward compatible).
 """
 
-from __future__ import annotations
-
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dc_field
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Type, Union
+from typing import Any, Optional, Union
 
 from fastapi import HTTPException
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -52,16 +51,16 @@ FILTER_OPS = ("ne", "gt", "gte", "lt", "lte", "contains", "in")
 class ListConfig:
     """Declarative LIST configuration read from a schema's ``ListConfig``."""
 
-    search_fields: List[str] = dc_field(default_factory=list)
-    ordering_fields: List[str] = dc_field(default_factory=list)
-    ordering: List[str] = dc_field(default_factory=list)
-    filters: List[str] = dc_field(default_factory=list)
+    search_fields: list[str] = dc_field(default_factory=list)
+    ordering_fields: list[str] = dc_field(default_factory=list)
+    ordering: list[str] = dc_field(default_factory=list)
+    filters: list[str] = dc_field(default_factory=list)
     pagination: str = "offset"
     page_size: int = 10
     max_page_size: int = 10000
 
 
-def get_list_config(response_model: Optional[Type[BaseModel]]) -> ListConfig:
+def get_list_config(response_model: Optional[type[BaseModel]]) -> ListConfig:
     """Read ``ListConfig`` from a Pydantic schema (if present).
 
     Args:
@@ -117,9 +116,9 @@ def coerce_value(raw: str) -> Any:
 
 def parse_ordering_param(
     ordering: Optional[str],
-    ordering_fields: Optional[List[str]] = None,
-    default: Optional[List[str]] = None,
-) -> Optional[List[str]]:
+    ordering_fields: Optional[list[str]] = None,
+    default: Optional[list[str]] = None,
+) -> Optional[list[str]]:
     """Parse the ``ordering`` query parameter into ordering tokens.
 
     Args:
@@ -164,10 +163,36 @@ def field_adapters(schema, names):
     return {key: TypeAdapter(fields[key].annotation) for key in names if key in fields}
 
 
+def filter_schema(adapter: TypeAdapter) -> dict[str, Any]:
+    """Inline local definitions before embedding a standalone schema in OpenAPI."""
+    schema = adapter.json_schema()
+    definitions = schema.pop("$defs", {})
+    if not definitions:
+        return schema
+
+    def inline(node, parents):
+        if isinstance(node, list):
+            return [inline(item, parents) for item in node]
+        if not isinstance(node, dict):
+            return node
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
+            name = ref.removeprefix("#/$defs/").replace("~1", "/").replace("~0", "~")
+            # A recursive model cannot be expanded indefinitely in a query parameter.
+            if name in parents:
+                return {}
+            resolved = inline(definitions[name], parents | {name})
+            siblings = {k: v for k, v in node.items() if k != "$ref"}
+            return {**resolved, **inline(siblings, parents)}
+        return {key: inline(value, parents) for key, value in node.items()}
+
+    return inline(schema, set())
+
+
 def parse_filters(
     query_params: Mapping[str, Any],
-    allowed_fields: Optional[List[str]] = None,
-    adapters: Optional[Dict[str, TypeAdapter]] = None,
+    allowed_fields: Optional[list[str]] = None,
+    adapters: Optional[dict[str, TypeAdapter]] = None,
 ) -> FilterMap:
     """Keep the original single-condition tuple and group ranges by field."""
     allowed = set(allowed_fields or ())

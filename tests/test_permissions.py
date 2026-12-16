@@ -27,10 +27,10 @@ from fastapi_viewsets import (
 from fastapi_viewsets.db_conf import get_orm_adapter
 import fastapi_viewsets.permissions_state as permissions_state
 from fastapi_viewsets.permissions_state import get_user_model, set_user_model
-from tests.conftest import TestBase, db_session_factory
+from tests.conftest import TestBase as PermissionBase, db_session_factory
 
 
-class Account(TestBase):
+class Account(PermissionBase):
     __tablename__ = "perm_accounts"
 
     id = Column(Integer, primary_key=True)
@@ -38,7 +38,7 @@ class Account(TestBase):
     is_staff = Column(Boolean, default=False)
 
 
-class OwnedItem(TestBase):
+class OwnedItem(PermissionBase):
     __tablename__ = "perm_owned_items"
 
     id = Column(Integer, primary_key=True)
@@ -47,7 +47,7 @@ class OwnedItem(TestBase):
     is_deleted = Column(Boolean, default=False)
 
 
-class DualOwnerItem(TestBase):
+class DualOwnerItem(PermissionBase):
     __tablename__ = "perm_dual_owner_items"
 
     id = Column(Integer, primary_key=True)
@@ -56,7 +56,7 @@ class DualOwnerItem(TestBase):
     editor_id = Column(Integer, ForeignKey("perm_accounts.id"), nullable=False)
 
 
-class IntOwnerItem(TestBase):
+class IntOwnerItem(PermissionBase):
     __tablename__ = "perm_int_owner_items"
 
     id = Column(Integer, primary_key=True)

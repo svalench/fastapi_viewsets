@@ -1,7 +1,5 @@
 """Custom actions reuse the view's auth, nesting and object checks."""
 
-from __future__ import annotations
-
 import inspect
 from typing import Callable, Optional
 

@@ -191,7 +191,6 @@ class TestTortoiseAdapterMethods:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
 
             # Initialize and create the table
@@ -230,7 +229,6 @@ class TestTortoiseAdapterMethods:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
 
             await adapter._ensure_initialized()
@@ -262,7 +260,6 @@ class TestTortoiseAdapterMethods:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
 
             from tortoise import Tortoise

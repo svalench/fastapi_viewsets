@@ -1,4 +1,4 @@
-from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
+from typing import Any, Callable, Optional, TypeVar, Union
 
 from pydantic import BaseModel
 
@@ -13,10 +13,10 @@ ModelType = TypeVar("ModelType")
 
 
 def _resolve_list_options(
-    response_model: Optional[Type[BaseModel]],
+    response_model: Optional[type[BaseModel]],
     search: Optional[str],
-    search_fields: Optional[List[str]],
-    ordering: Optional[List[str]],
+    search_fields: Optional[list[str]],
+    ordering: Optional[list[str]],
 ):
     """Fill in declarative ``ListConfig`` defaults for search/ordering.
 
@@ -33,16 +33,16 @@ def _resolve_list_options(
 
 def _list_extra_kwargs(
     search: Optional[str],
-    search_fields: Optional[List[str]],
-    ordering: Optional[List[str]],
-    filters: Optional[Dict[str, Any]],
-) -> Dict[str, Any]:
+    search_fields: Optional[list[str]],
+    ordering: Optional[list[str]],
+    filters: Optional[dict[str, Any]],
+) -> dict[str, Any]:
     """Build adapter kwargs for search/ordering/filters.
 
     Only non-empty values are included so custom ORM adapters that do
     not (yet) accept the new keyword arguments keep working.
     """
-    extra: Dict[str, Any] = {}
+    extra: dict[str, Any] = {}
     if search:
         extra["search"] = search
     if search_fields:
@@ -54,23 +54,23 @@ def _list_extra_kwargs(
     return extra
 
 
-def get_list_queryset(
-    model: Type[ModelType],
+def get_list_queryset(  # noqa: PLR0917 - preserve public positional arguments
+    model: type[ModelType],
     db_session: Callable[[], Any],
     limit: Optional[int] = None,
     offset: Optional[int] = None,
     orm_adapter: Optional[BaseORMAdapter] = None,
-    response_model: Optional[Type[BaseModel]] = None,
-    select_related: Optional[List[str]] = None,
-    prefetch_related: Optional[List[str]] = None,
+    response_model: Optional[type[BaseModel]] = None,
+    select_related: Optional[list[str]] = None,
+    prefetch_related: Optional[list[str]] = None,
     search: Optional[str] = None,
-    search_fields: Optional[List[str]] = None,
-    ordering: Optional[List[str]] = None,
-    filters: Optional[Dict[str, Any]] = None,
+    search_fields: Optional[list[str]] = None,
+    ordering: Optional[list[str]] = None,
+    filters: Optional[dict[str, Any]] = None,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
-    cursor_values: Optional[List[Any]] = None,
-) -> List[ModelType]:
+    scope: Optional[dict[str, Any]] = None,
+    cursor_values: Optional[list[Any]] = None,
+) -> list[ModelType]:
     """Get list of elements from database with pagination support.
 
     Args:
@@ -124,16 +124,16 @@ def get_list_queryset(
     )
 
 
-def get_element_by_id(
-    model: Type[ModelType],
+def get_element_by_id(  # noqa: PLR0917 - preserve public positional arguments
+    model: type[ModelType],
     db_session: Callable[[], Any],
     id: Union[int, str],
     orm_adapter: Optional[BaseORMAdapter] = None,
-    response_model: Optional[Type[BaseModel]] = None,
-    select_related: Optional[List[str]] = None,
-    prefetch_related: Optional[List[str]] = None,
+    response_model: Optional[type[BaseModel]] = None,
+    select_related: Optional[list[str]] = None,
+    prefetch_related: Optional[list[str]] = None,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
 ) -> ModelType:
     """Get single element by ID from database.
 
@@ -172,13 +172,13 @@ def get_element_by_id(
 
 
 def create_element(
-    model: Type[ModelType],
+    model: type[ModelType],
     db_session: Callable[[], Any],
-    data: Dict[str, Any],
+    data: dict[str, Any],
     orm_adapter: Optional[BaseORMAdapter] = None,
     *,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
     **write_options: Any,
 ) -> ModelType:
     """Create new element in database.
@@ -208,16 +208,16 @@ def create_element(
     )
 
 
-def update_element(
-    model: Type[ModelType],
+def update_element(  # noqa: PLR0917 - preserve public positional arguments
+    model: type[ModelType],
     db_session: Callable[[], Any],
     id: Union[int, str],
-    data: Dict[str, Any],
+    data: dict[str, Any],
     partial: bool = False,
     orm_adapter: Optional[BaseORMAdapter] = None,
     *,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
     **write_options: Any,
 ) -> ModelType:
     """Update element in database.
@@ -252,13 +252,13 @@ def update_element(
 
 
 def delete_element(
-    model: Type[ModelType],
+    model: type[ModelType],
     db_session: Callable[[], Any],
     id: Union[int, str],
     orm_adapter: Optional[BaseORMAdapter] = None,
     *,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
     **write_options: Any,
 ) -> bool:
     """Delete element from database by ID.

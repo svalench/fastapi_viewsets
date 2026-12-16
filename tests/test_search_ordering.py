@@ -344,7 +344,6 @@ class TestTortoiseSearchOrdering:
         adapter = TortoiseAdapter(
             database_url="sqlite://:memory:",
             models=["tests.tortoise_models"],
-            app_label="test",
         )
         from tortoise import Tortoise
 

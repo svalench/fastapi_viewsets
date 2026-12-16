@@ -10,6 +10,14 @@ from fastapi import FastAPI
 
 from fastapi_viewsets.orm.base import BaseORMAdapter
 
+try:
+    from sqlalchemy.ext.asyncio import AsyncConnection, async_sessionmaker
+    from sqlalchemy.orm import sessionmaker
+except ImportError:
+    _HAS_SQLALCHEMY = False
+else:
+    _HAS_SQLALCHEMY = True
+
 
 def adapter_lifespan(adapter: BaseORMAdapter) -> Callable:
     """Open the configured adapter and release its resources on shutdown."""
@@ -39,8 +47,8 @@ def transaction_sessions(connection: Any) -> Callable[[], Any]:
     The caller owns the connection, commits on success and rolls back on error.
     Use a separate connection per request or task.
     """
-    from sqlalchemy.ext.asyncio import AsyncConnection, async_sessionmaker
-    from sqlalchemy.orm import sessionmaker
+    if not _HAS_SQLALCHEMY:
+        raise ImportError("Install fastapi-viewsets[sqlalchemy] to use transaction_sessions")
 
     if not connection.in_transaction():
         raise ValueError("An active SQLAlchemy connection transaction is required")

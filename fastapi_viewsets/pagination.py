@@ -5,17 +5,23 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from typing import Optional
+import operator
+from types import GenericAlias
+from typing import Any, Optional
 
 from fastapi import HTTPException
 from pydantic import create_model
 from pydantic_core import to_json
 
+MAX_CURSOR_LENGTH = 4096
+
 
 def page_model(model):
-    return create_model(
-        f"{model.__name__}Page", items=(list[model], ...), next_cursor=(Optional[str], ...)
-    )
+    fields: dict[str, Any] = {
+        "items": (GenericAlias(list, model), ...),
+        "next_cursor": (Optional[str], ...),
+    }
+    return create_model(f"{model.__name__}Page", **fields)
 
 
 def cursor_order(order):
@@ -29,7 +35,7 @@ def decode_cursor(token, order, adapters):
     if not token:
         return None
     try:
-        if len(token) > 4096:
+        if len(token) > MAX_CURSOR_LENGTH:
             raise ValueError
         raw = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
         fields, values = json.loads(raw)
@@ -69,7 +75,6 @@ def seek(order, values, condition):
 
 
 def column_seek(model, order, values):
-    import operator
 
     def condition(name, op, value):
         return getattr(operator, op)(getattr(model, name), value)

@@ -5,12 +5,11 @@ Exposes :class:`BaseViewset` (synchronous) and :class:`AsyncBaseViewset`
 on top of FastAPI's ``APIRouter``.
 """
 
-from __future__ import annotations
+from typing import Any, Optional, TypeVar, Union
 
-from typing import Any, Dict, List, Optional, TypeVar, Union
-
-from fastapi import Body, Depends, Query, Request
+from fastapi import Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
+from starlette import status
 
 from fastapi_viewsets._compat import model_to_dict
 from fastapi_viewsets.constants import ALLOWED_METHODS
@@ -37,6 +36,9 @@ from fastapi_viewsets.utils import (
     update_element,
 )
 from fastapi_viewsets.view import View
+
+_CREATE_BODY = Body(...)
+_UPDATE_BODY = Body(...)
 
 # Type variables for generic types
 ModelType = TypeVar("ModelType")
@@ -70,7 +72,7 @@ class BaseViewset(View[ModelType, ResponseModelType]):
     # CRUD handlers
     # ------------------------------------------------------------------
 
-    def list(
+    def list(  # noqa: PLR0917 - preserve public positional arguments
         self,
         limit: int = Query(10, ge=0, le=10000),
         offset: int = Query(0, ge=0),
@@ -78,7 +80,7 @@ class BaseViewset(View[ModelType, ResponseModelType]):
         ordering: Optional[str] = None,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Union[List[ModelType], Dict[str, Any]]:
+    ) -> Union[list[ModelType], dict[str, Any]]:
         """List items with pagination, search, ordering and filters.
 
         Query parameters (behaviour is driven by the response schema's
@@ -122,9 +124,6 @@ class BaseViewset(View[ModelType, ResponseModelType]):
     ) -> ModelType:
         """Retrieve a single item by ID."""
         if id is None or (isinstance(id, str) and id.strip() == ""):
-            from fastapi import HTTPException
-            from starlette import status
-
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Element id cannot be empty",
@@ -136,7 +135,7 @@ class BaseViewset(View[ModelType, ResponseModelType]):
 
     def create_element(
         self,
-        item: ResponseModelType = Body(...),
+        item: ResponseModelType = _CREATE_BODY,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
     ) -> ModelType:
@@ -156,7 +155,7 @@ class BaseViewset(View[ModelType, ResponseModelType]):
     def update_element(
         self,
         id: Union[int, str],
-        item: ResponseModelType = Body(...),
+        item: ResponseModelType = _UPDATE_BODY,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
         partial: bool = False,
@@ -196,7 +195,7 @@ class BaseViewset(View[ModelType, ResponseModelType]):
         id: Union[int, str],
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Dict[str, Union[bool, str]]:
+    ) -> dict[str, Union[bool, str]]:
         """Delete an item by ID."""
         self._check_permissions(request, "DELETE")
         existing = None
@@ -224,11 +223,9 @@ class BaseViewset(View[ModelType, ResponseModelType]):
         id: Union[int, str],
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Dict[str, Union[bool, str]]:
+    ) -> dict[str, Union[bool, str]]:
         """Restore a soft-deleted item; active or missing IDs return 404."""
         if self.soft_delete is None:
-            from fastapi import HTTPException
-
             raise HTTPException(status_code=404, detail="Soft deletion is not enabled")
         self._check_permissions(request, "RESTORE")
         result = self.orm_adapter.restore_element(

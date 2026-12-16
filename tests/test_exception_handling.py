@@ -286,7 +286,6 @@ class TestTortoiseAdapterExceptions:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
             
             from tortoise import Tortoise
@@ -324,7 +323,6 @@ class TestTortoiseAdapterExceptions:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
             
             await adapter._ensure_initialized()
@@ -358,7 +356,6 @@ class TestTortoiseAdapterExceptions:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
             
             from tortoise import Tortoise

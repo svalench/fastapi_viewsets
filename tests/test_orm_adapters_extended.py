@@ -125,7 +125,7 @@ class TestSQLAlchemyAdapterExtended:
     def test_sqlalchemy_adapter_with_preconfigured_engine(self):
         """Test SQLAlchemy adapter with pre-configured engine."""
         from sqlalchemy import create_engine
-        from sqlalchemy.ext.declarative import declarative_base
+        from sqlalchemy.orm import declarative_base
         
         engine = create_engine(TEST_DATABASE_URL)
         Base = declarative_base()
@@ -317,9 +317,10 @@ class TestTortoiseAdapter:
             # Test get_model_columns (requires a model)
             from tortoise.models import Model
             from tortoise import fields
+            from tests.tortoise_compat import PRIMARY_KEY
             
             class TestModel(Model):
-                id = fields.IntField(pk=True)
+                id = fields.IntField(**PRIMARY_KEY)
                 name = fields.CharField(max_length=50)
                 value = fields.IntField(null=True)
             

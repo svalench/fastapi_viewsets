@@ -1,5 +1,7 @@
 # Upgrade from 1.8 to 2.0
 
+If you already use 2.0.0, upgrade to 2.0.1 with the same ORM extras. No database or cursor changes are required. Regenerate clients that use nullable enum filters. See the [patch notes](changelog.md#v201).
+
 Upgrade in a test environment with the extra for your ORM. The examples below use SQLAlchemy.
 
 ```bash

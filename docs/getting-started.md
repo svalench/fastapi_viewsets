@@ -66,7 +66,7 @@ your app:
     pip install "fastapi-viewsets[test]"
     ```
 
-    Includes `pytest`, `pytest-asyncio`, `pytest-cov`, `httpx`, `faker`, and `aiosqlite`.
+    Includes `pytest`, `pytest-asyncio`, `pytest-cov`, `httpx`, `faker`, and `aiosqlite`. On Python 3.11 and newer the test extra also installs `httpx2` for Starlette TestClient.
 
 ## Install from source (development)
 

@@ -16,8 +16,6 @@ deployment can import the package cleanly. The classic public symbols
 through ``__getattr__``.
 """
 
-from __future__ import annotations
-
 import os
 from typing import Any, Optional
 
@@ -25,6 +23,19 @@ from fastapi_viewsets._compat import to_async_database_url
 from fastapi_viewsets.constants import BASE_DIR
 from fastapi_viewsets.orm.base import BaseORMAdapter
 from fastapi_viewsets.orm.factory import ORMFactory
+
+try:
+    from sqlalchemy import create_engine
+    from sqlalchemy.ext.asyncio import (
+        AsyncSession,
+        async_sessionmaker,
+        create_async_engine,
+    )
+    from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
+except ImportError:
+    _HAS_SQLALCHEMY = False
+else:
+    _HAS_SQLALCHEMY = True
 
 # ORM type selected by configuration.
 ORM_TYPE: str = os.getenv("ORM_TYPE", "sqlalchemy").lower()
@@ -53,7 +64,7 @@ SQLALCHEMY_DATABASE_URL: str = (
 )
 
 
-_SQLA_LAZY_NAMES = {
+_SQLA_LAZY_NAMES = (
     "engine",
     "Base",
     "SessionLocal",
@@ -62,7 +73,7 @@ _SQLA_LAZY_NAMES = {
     "async_engine",
     "AsyncSessionLocal",
     "get_async_session",
-}
+)
 
 _sqla_cache: dict = {}
 
@@ -72,15 +83,7 @@ def _build_sqla_globals() -> dict:
     if _sqla_cache:
         return _sqla_cache
 
-    try:
-        from sqlalchemy import create_engine
-        from sqlalchemy.ext.asyncio import (
-            AsyncSession,
-            async_sessionmaker,
-            create_async_engine,
-        )
-        from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
-    except ImportError:  # pragma: no cover - exercised by the fallback
+    if not _HAS_SQLALCHEMY:
         for name in _SQLA_LAZY_NAMES:
             if name in {"get_session", "get_async_session"}:
                 continue
@@ -159,5 +162,5 @@ __all__ = [
     "ORM_TYPE",
     "SQLALCHEMY_DATABASE_URL",
     "get_orm_adapter",
-    *sorted(_SQLA_LAZY_NAMES),
 ]
+__all__.extend(_SQLA_LAZY_NAMES)

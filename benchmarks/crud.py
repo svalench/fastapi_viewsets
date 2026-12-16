@@ -16,6 +16,7 @@ from sqlalchemy import Column, Integer, String, event, insert
 
 from fastapi_viewsets import AsyncBaseViewset
 from fastapi_viewsets.orm.sqlalchemy_adapter import SQLAlchemyAdapter
+from fastapi_viewsets.pagination import page_result
 
 
 class ItemOut(BaseModel):
@@ -66,7 +67,6 @@ async def run(path, rows, requests, concurrency):
         ) as c:
             depth = max(1, rows - 10)
             first = (await c.get("/cursor?limit=1&ordering=id")).json()
-            from fastapi_viewsets.pagination import page_result
 
             token = page_result([Item(id=depth), Item(id=depth + 1)], 1, ["id"])["next_cursor"]
             assert first["items"][0]["id"] == 1
@@ -79,7 +79,7 @@ async def run(path, rows, requests, concurrency):
             for case, url in cases:
                 gate = asyncio.Semaphore(concurrency)
 
-                async def request():
+                async def request(gate=gate, case=case, url=url):
                     async with gate:
                         start = time.perf_counter()
                         res = await (

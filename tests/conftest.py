@@ -4,7 +4,7 @@ from typing import Generator, Callable
 from sqlalchemy import create_engine, Column, Integer, String, Boolean
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import sessionmaker, Session
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 from pydantic import BaseModel, ConfigDict
 from typing import Optional
 from fastapi import FastAPI

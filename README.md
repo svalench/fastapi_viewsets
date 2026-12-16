@@ -16,6 +16,8 @@ Django REST Framework-style ViewSets for FastAPI — auto-generate CRUD endpoint
 
 ## What's new in 2.0
 
+[Version 2.0.1](https://github.com/svalench/fastapi_viewsets/releases/tag/v2.0.1) fixes standalone Peewee substring filters, boolean comparisons and cursor ordering in SQLAlchemy, and nullable enum parameters in OpenAPI.
+
 Define different schemas for writes and reads. Add collection or detail routes with `@action`. Use typed ranges and switch individual lists to cursor pagination. Existing constructor-based viewsets keep their offset pagination by default.
 
 [Upgrade from 1.8](https://svalench.github.io/fastapi_viewsets/migration/) · [Runnable product API](https://svalench.github.io/fastapi_viewsets/declarative/) · [Benchmark and transaction guide](https://svalench.github.io/fastapi_viewsets/performance/)

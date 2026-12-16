@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0.1
+
+- Fix Peewee `__contains` filters when the request omits `search`.
+- Support SQLAlchemy comparisons on boolean fields and cursor pagination in both directions. False sorts before true in ascending order.
+- Inline nullable enum definitions in OpenAPI filter parameters so generated clients can resolve their schemas.
+- Check these behaviors on sync and async routes, including the installed wheel. Extend PostgreSQL coverage to boolean filters and cursors.
+- Run the full configured Ruff checks on the package and check unannotated function bodies with mypy.
+
+[Filter examples](pagination-filtering.md)
+
 ## v2.0.0
 
 - Combine multiple conditions per field and validate typed filters, including UUID, Decimal, dates and enums.
