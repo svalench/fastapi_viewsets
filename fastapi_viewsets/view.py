@@ -190,6 +190,6 @@ class View(_RegisterMixin, Generic[M, S]):
         if getattr(self.orm_adapter, "supports_write_context", False) is True:
             if callback is not None:
                 opts["before_write"] = callback
-            if any(self._relations[action]):
+            if (action != "DELETE" or callback is not None) and any(self._relations[action]):
                 opts["relations"] = self._relations[action]
         return opts

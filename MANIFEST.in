@@ -1,3 +1,6 @@
 include pytest.ini mkdocs.yml
 recursive-include tests *.py
 recursive-include docs *.md *.css
+include .github/workflows/release.yml
+include RELEASE_NOTES.md RELEASE_2.0.0.md
+recursive-include benchmarks *.py

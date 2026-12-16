@@ -35,11 +35,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import field as dc_field
-from typing import Any, Dict, List, Mapping, Optional, Type
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Type, Union
 
 from fastapi import HTTPException
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette import status
+
+Condition = tuple[str, Any]
+FilterMap = dict[str, Union[Condition, list[Condition]]]
 
 # Operators accepted after a field name in query params: ?age__gte=18
 FILTER_OPS = ("ne", "gt", "gte", "lt", "lte", "contains", "in")
@@ -165,10 +168,10 @@ def parse_filters(
     query_params: Mapping[str, Any],
     allowed_fields: Optional[List[str]] = None,
     adapters: Optional[Dict[str, TypeAdapter]] = None,
-) -> Dict[str, Any]:
+) -> FilterMap:
     """Keep the original single-condition tuple and group ranges by field."""
     allowed = set(allowed_fields or ())
-    result: Dict[str, Any] = {}
+    result: FilterMap = {}
     if not allowed:
         return result
     entries = getattr(query_params, "multi_items", query_params.items)
@@ -206,7 +209,7 @@ def parse_filters(
     return result
 
 
-def iter_filters(filters):
+def iter_filters(filters: FilterMap) -> Iterator[tuple[str, Condition]]:
     """Yield every condition, including both bounds on the same column."""
     for name, clauses in filters.items():
         for op, value in clauses if isinstance(clauses, list) else [clauses]:

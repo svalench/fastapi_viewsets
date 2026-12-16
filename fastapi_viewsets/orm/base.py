@@ -1,8 +1,9 @@
 """Base abstract class for ORM adapters."""
 
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, List, Optional, Tuple, Type, TypeVar, Union
+from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
 
+from fastapi_viewsets.filtering import FilterMap
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
 # Type variable for ORM models
@@ -126,7 +127,11 @@ class BaseORMAdapter(ABC):
         search: Optional[str] = None,
         search_fields: Optional[List[str]] = None,
         ordering: Optional[List[str]] = None,
-        filters: Optional[Dict[str, Tuple[str, Any]]] = None,
+        filters: Optional[FilterMap] = None,
+        *,
+        soft_delete: Optional[SoftDeleteConfig] = None,
+        scope: Optional[Dict[str, Any]] = None,
+        cursor_values: Optional[List[Any]] = None,
     ) -> List[ModelType]:
         """Get list of elements from database with pagination support (synchronous).
 
@@ -140,7 +145,7 @@ class BaseORMAdapter(ABC):
             search: Search term (case-insensitive substring match)
             search_fields: Fields to search across
             ordering: Ordering tokens, e.g. ["-name", "created_at"]
-            filters: Mapping field -> (operator, value) for filtering
+            filters: Mapping field to one condition or a list of AND conditions
 
         Returns:
             List of model instances
@@ -159,7 +164,11 @@ class BaseORMAdapter(ABC):
         search: Optional[str] = None,
         search_fields: Optional[List[str]] = None,
         ordering: Optional[List[str]] = None,
-        filters: Optional[Dict[str, Tuple[str, Any]]] = None,
+        filters: Optional[FilterMap] = None,
+        *,
+        soft_delete: Optional[SoftDeleteConfig] = None,
+        scope: Optional[Dict[str, Any]] = None,
+        cursor_values: Optional[List[Any]] = None,
     ) -> List[ModelType]:
         """Get list of elements from database with pagination support (asynchronous).
 
@@ -173,7 +182,7 @@ class BaseORMAdapter(ABC):
             search: Search term (case-insensitive substring match)
             search_fields: Fields to search across
             ordering: Ordering tokens, e.g. ["-name", "created_at"]
-            filters: Mapping field -> (operator, value) for filtering
+            filters: Mapping field to one condition or a list of AND conditions
 
         Returns:
             List of model instances

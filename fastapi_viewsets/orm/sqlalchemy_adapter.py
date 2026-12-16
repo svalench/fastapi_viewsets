@@ -1,7 +1,7 @@
 """SQLAlchemy ORM adapter implementation."""
 
 from functools import lru_cache
-from typing import Any, Callable, Dict, List, Optional, Tuple, Type, Union
+from typing import Any, Callable, Dict, List, Optional, Type, Union
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select, update
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from starlette import status
 
 from fastapi_viewsets._compat import to_async_database_url
-from fastapi_viewsets.filtering import iter_filters
+from fastapi_viewsets.filtering import FilterMap, iter_filters
 from fastapi_viewsets.orm.base import BaseORMAdapter, ModelType
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
@@ -201,7 +201,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         search: Optional[str] = None,
         search_fields: Optional[List[str]] = None,
         ordering: Optional[List[str]] = None,
-        filters: Optional[Dict[str, Tuple[str, Any]]] = None,
+        filters: Optional[FilterMap] = None,
     ) -> Any:
         """Apply search, ordering and filters to a query or statement.
 
@@ -257,7 +257,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         search: Optional[str] = None,
         search_fields: Optional[List[str]] = None,
         ordering: Optional[List[str]] = None,
-        filters: Optional[Dict[str, Tuple[str, Any]]] = None,
+        filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
@@ -298,7 +298,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         search: Optional[str] = None,
         search_fields: Optional[List[str]] = None,
         ordering: Optional[List[str]] = None,
-        filters: Optional[Dict[str, Tuple[str, Any]]] = None,
+        filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,

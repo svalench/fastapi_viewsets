@@ -1,12 +1,12 @@
 """Peewee ORM adapter implementation."""
 
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Type, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Type, Union
 
 from fastapi import HTTPException
 from starlette import status
 
-from fastapi_viewsets.filtering import iter_filters
+from fastapi_viewsets.filtering import FilterMap, iter_filters
 from fastapi_viewsets.orm.base import BaseORMAdapter
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
@@ -166,7 +166,7 @@ class PeeweeAdapter(BaseORMAdapter):
         search: Optional[str] = None,
         search_fields: Optional[List[str]] = None,
         ordering: Optional[List[str]] = None,
-        filters: Optional[Dict[str, Tuple[str, Any]]] = None,
+        filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
