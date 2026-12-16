@@ -33,7 +33,7 @@ def sqlalchemy_adapter():
     from sqlalchemy import Column, Integer, String, Boolean
     Base = adapter.get_base()
     
-    class TestUser(Base):
+    class FixtureUser(Base):
         __tablename__ = "test_user_adapter"
         id = Column(Integer, primary_key=True)
         username = Column(String, unique=True, nullable=False)
@@ -58,7 +58,7 @@ def sqlalchemy_adapter():
 @pytest.fixture(scope="function")
 def test_user_schema():
     """Test Pydantic schema."""
-    from pydantic import BaseModel
+    from pydantic import BaseModel, ConfigDict
     from typing import Optional
     
     class TestUserSchema(BaseModel):
@@ -68,8 +68,7 @@ def test_user_schema():
         is_active: Optional[bool] = True
         age: Optional[int] = None
         
-        class Config:
-            orm_mode = True
+        model_config = ConfigDict(from_attributes=True)
     
     return TestUserSchema
 

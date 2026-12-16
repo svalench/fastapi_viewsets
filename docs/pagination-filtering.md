@@ -73,6 +73,12 @@ parameter, and supports operator suffixes:
 | `?name__contains=pro` | case-insensitive substring |
 | `?status__in=active,pending` | `status IN (...)` |
 
+A Peewee request such as `GET /items?name__contains=pro` matches `Product` case-insensitively. It works independently of `search`. Use `search` when you want to match across all configured search fields.
+
+For a SQLAlchemy boolean field, `false` precedes `true`. For example, `?active__gt=false` selects active records. Comparisons exclude SQL NULL. Use `?active=true` or `?active=false` for direct equality.
+
+For a nullable string enum such as `status: Optional[Status]`, the generated OpenAPI query schema includes the enum choices. A value outside those choices returns HTTP 422.
+
 * Fields not listed in `filters` are ignored — arbitrary fields never
   reach the ORM.
 * Each filter uses its field type in the list schema. Invalid typed input returns HTTP 422. Fields absent from the schema retain automatic numeric and boolean coercion.
@@ -99,6 +105,8 @@ class ListConfig:
 ```
 
 The first request is `GET /items?limit=50`. Each response contains `items` and `next_cursor`. Pass the returned string in `?cursor=...` with the same filters and order. Stop when `next_cursor` is null. The cursor encodes ordering fields and their values, so choose fields suitable for disclosure to clients. The server reapplies request scope on each page. Avoid changing sort keys during traversal.
+
+For example, set `ordering_fields = ["active", "id"]` and use a non-nullable boolean `active` field in the list schema. Request `/items?ordering=-active&limit=2` to see active rows first. Use the same order on subsequent requests and pass the returned token via `cursor`. The ID tie-breaker keeps rows with the same boolean value in a stable order.
 
 Offset and a zero limit are invalid in cursor mode. Invalid cursor values or incompatible orderings return 422. See the [product example](declarative.md) for a complete application.
 

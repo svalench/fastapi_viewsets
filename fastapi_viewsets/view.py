@@ -1,9 +1,7 @@
 """Common router configuration and request preparation for both execution modes."""
 
-from __future__ import annotations
-
 from dataclasses import replace
-from typing import Any, Callable, Generic, Optional, Type, TypeVar, cast
+from typing import Any, Callable, Generic, Optional, TypeVar, cast
 
 from fastapi import HTTPException
 from pydantic import BaseModel
@@ -32,9 +30,8 @@ class View(_RegisterMixin, Generic[M, S]):
 
     ALLOWED_METHODS = ALLOWED_METHODS
     is_async = False
-    model: Type[M]
-    response_model: Optional[Type[S]] = None
-    list_model: Optional[Type[BaseModel]] = None
+    model: type[M]
+    response_model: Optional[type[S]] = None
     soft_delete: Optional[SoftDeleteConfig] = None
     nested: Optional[NestedConfig] = None
 
@@ -43,13 +40,13 @@ class View(_RegisterMixin, Generic[M, S]):
         *args,
         allowed_methods: Optional[list[str]] = None,
         endpoint: Optional[str] = None,
-        model: Optional[Type[M]] = None,
+        model: Optional[type[M]] = None,
         db_session: Optional[Callable[[], Any]] = None,
-        response_model: Optional[Type[S]] = None,
-        create_model: Optional[Type[BaseModel]] = None,
-        update_model: Optional[Type[BaseModel]] = None,
-        patch_model: Optional[Type[BaseModel]] = None,
-        list_model: Optional[Type[BaseModel]] = None,
+        response_model: Optional[type[S]] = None,
+        create_model: Optional[type[BaseModel]] = None,
+        update_model: Optional[type[BaseModel]] = None,
+        patch_model: Optional[type[BaseModel]] = None,
+        list_model: Optional[type[BaseModel]] = None,
         orm_adapter: Optional[BaseORMAdapter] = None,
         soft_delete: Optional[SoftDeleteConfig] = None,
         nested: Optional[NestedConfig] = None,
@@ -61,7 +58,7 @@ class View(_RegisterMixin, Generic[M, S]):
         self.allowed_methods = (
             allowed_methods if allowed_methods is not None else cls.allowed_methods
         )
-        self.model = cast(Type[M], model or getattr(cls, "model", None))
+        self.model = cast(type[M], model or getattr(cls, "model", None))
         self.response_model = response_model or cls.response_model
         self.create_model = create_model or cls.create_model or self.response_model
         self.update_model = update_model or cls.update_model or self.response_model
@@ -89,10 +86,6 @@ class View(_RegisterMixin, Generic[M, S]):
         for op in ("POST", "PUT", "PATCH", "GET", "DELETE"):
             schema = self.get_response_model(op)
             self._relations[op] = get_select_related(schema), get_prefetch_related(schema)
-
-    def get_response_model(self, action: str):
-        """Return the response schema at registration time."""
-        return self.list_model if action == "LIST" else self.response_model
 
     def _configure_list(self):
         schema = self.get_response_model("LIST")

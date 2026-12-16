@@ -286,7 +286,6 @@ class TestTortoiseAdapterExceptions:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
             
             from tortoise import Tortoise
@@ -324,7 +323,6 @@ class TestTortoiseAdapterExceptions:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
             
             await adapter._ensure_initialized()
@@ -358,7 +356,6 @@ class TestTortoiseAdapterExceptions:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
             
             from tortoise import Tortoise
@@ -390,7 +387,7 @@ class TestTortoiseAdapterExceptions:
 class TestPeeweeAdapterExceptions:
     """Tests for exception handling in PeeweeAdapter."""
     
-    def test_peewee_adapter_create_element_integrity_error(self):
+    def test_peewee_adapter_create_element_integrity_error(self, request):
         """Test Peewee adapter create_element handles IntegrityError."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -403,6 +400,7 @@ class TestPeeweeAdapterExceptions:
                 name = CharField(unique=True)
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create first record
@@ -425,7 +423,7 @@ class TestPeeweeAdapterExceptions:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_create_element_generic_error(self):
+    def test_peewee_adapter_create_element_generic_error(self, request):
         """Test Peewee adapter create_element handles generic Exception."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -439,6 +437,7 @@ class TestPeeweeAdapterExceptions:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Mock create to raise generic exception
@@ -459,7 +458,7 @@ class TestPeeweeAdapterExceptions:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_update_element_empty_data(self):
+    def test_peewee_adapter_update_element_empty_data(self, request):
         """Test Peewee adapter update_element with empty data."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -472,6 +471,7 @@ class TestPeeweeAdapterExceptions:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data
@@ -493,7 +493,7 @@ class TestPeeweeAdapterExceptions:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_delete_element_generic_error(self):
+    def test_peewee_adapter_delete_element_generic_error(self, request):
         """Test Peewee adapter delete_element handles generic Exception."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -507,6 +507,7 @@ class TestPeeweeAdapterExceptions:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data

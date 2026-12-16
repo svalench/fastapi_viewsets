@@ -6,10 +6,10 @@ package can stay focused on routing and ORM logic.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 
-def model_to_dict(item: Any, *, exclude_unset: bool = False) -> Dict[str, Any]:
+def model_to_dict(item: Any, *, exclude_unset: bool = False) -> dict[str, Any]:
     """Convert a Pydantic model (v1 or v2) to a plain dict.
 
     Prefers Pydantic v2 ``model_dump``. Falls back to v1 ``dict`` for

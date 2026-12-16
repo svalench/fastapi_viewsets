@@ -1,7 +1,8 @@
 """Base abstract class for ORM adapters."""
 
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
+from typing import Any, Callable, Optional, TypeVar, Union
+from uuid import UUID
 
 from fastapi_viewsets.filtering import FilterMap
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
@@ -23,6 +24,7 @@ class BaseORMAdapter(ABC):
 
     def validate_nested_parent(self, model, field, parent_model):
         """Validate a declared ORM relation, when relation metadata is available."""
+        return None
 
     def get_nested_field(self, model, field):
         """Return a scoped field's canonical name and accepted data aliases."""
@@ -31,13 +33,12 @@ class BaseORMAdapter(ABC):
             raise ValueError("nested foreign key must be an existing non-primary-key field")
         return field, (field,)
 
-    def discover_user_foreign_keys(self, model: Type[ModelType], user_model: Type) -> List[str]:
+    def discover_user_foreign_keys(self, model: type[ModelType], user_model: type) -> list[str]:
         """Возвращает имена колонок с FK на ``user_model.id`` (без эвристик по int)."""
         return []
 
     def get_nested_parent_type(self, model):
         """Infer a supported parent ID type for request validation and OpenAPI."""
-        from uuid import UUID
 
         column = self.get_model_columns(model).get("id", {})
         if not column.get("primary_key"):
@@ -56,7 +57,7 @@ class BaseORMAdapter(ABC):
 
     supports_soft_delete = False
 
-    def validate_soft_delete(self, model: Type, config: SoftDeleteConfig) -> None:
+    def validate_soft_delete(self, model: type, config: SoftDeleteConfig) -> None:
         """Validate opt-in configuration without changing legacy adapters."""
         if not self.supports_soft_delete:
             raise ValueError("This ORM adapter does not support soft deletion")
@@ -107,7 +108,7 @@ class BaseORMAdapter(ABC):
         pass
 
     @abstractmethod
-    def get_base(self) -> Type:
+    def get_base(self) -> type:
         """Get base class for ORM models.
 
         Returns:
@@ -116,23 +117,23 @@ class BaseORMAdapter(ABC):
         pass
 
     @abstractmethod
-    def get_list_queryset(
+    def get_list_queryset(  # noqa: PLR0917 - preserve public positional arguments
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
-        cursor_values: Optional[List[Any]] = None,
-    ) -> List[ModelType]:
+        scope: Optional[dict[str, Any]] = None,
+        cursor_values: Optional[list[Any]] = None,
+    ) -> list[ModelType]:
         """Get list of elements from database with pagination support (synchronous).
 
         Args:
@@ -153,23 +154,23 @@ class BaseORMAdapter(ABC):
         pass
 
     @abstractmethod
-    async def get_list_queryset_async(
+    async def get_list_queryset_async(  # noqa: PLR0917 - preserve public positional arguments
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
-        cursor_values: Optional[List[Any]] = None,
-    ) -> List[ModelType]:
+        scope: Optional[dict[str, Any]] = None,
+        cursor_values: Optional[list[Any]] = None,
+    ) -> list[ModelType]:
         """Get list of elements from database with pagination support (asynchronous).
 
         Args:
@@ -192,11 +193,11 @@ class BaseORMAdapter(ABC):
     @abstractmethod
     def get_element_by_id(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
     ) -> ModelType:
         """Get single element by ID from database (synchronous).
 
@@ -216,11 +217,11 @@ class BaseORMAdapter(ABC):
     @abstractmethod
     async def get_element_by_id_async(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
     ) -> ModelType:
         """Get single element by ID from database (asynchronous).
 
@@ -239,7 +240,7 @@ class BaseORMAdapter(ABC):
 
     @abstractmethod
     def create_element(
-        self, model: Type[ModelType], db_session: Callable[[], Any], data: Dict[str, Any]
+        self, model: type[ModelType], db_session: Callable[[], Any], data: dict[str, Any]
     ) -> ModelType:
         """Create new element in database (synchronous).
 
@@ -258,7 +259,7 @@ class BaseORMAdapter(ABC):
 
     @abstractmethod
     async def create_element_async(
-        self, model: Type[ModelType], db_session: Callable[[], Any], data: Dict[str, Any]
+        self, model: type[ModelType], db_session: Callable[[], Any], data: dict[str, Any]
     ) -> ModelType:
         """Create new element in database (asynchronous).
 
@@ -278,10 +279,10 @@ class BaseORMAdapter(ABC):
     @abstractmethod
     def update_element(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
     ) -> ModelType:
         """Update element in database (synchronous).
@@ -305,10 +306,10 @@ class BaseORMAdapter(ABC):
     @abstractmethod
     async def update_element_async(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
     ) -> ModelType:
         """Update element in database (asynchronous).
@@ -331,7 +332,7 @@ class BaseORMAdapter(ABC):
 
     @abstractmethod
     def delete_element(
-        self, model: Type[ModelType], db_session: Callable[[], Any], id: Union[int, str]
+        self, model: type[ModelType], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element from database by ID (synchronous).
 
@@ -350,7 +351,7 @@ class BaseORMAdapter(ABC):
 
     @abstractmethod
     async def delete_element_async(
-        self, model: Type[ModelType], db_session: Callable[[], Any], id: Union[int, str]
+        self, model: type[ModelType], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element from database by ID (asynchronous).
 
@@ -368,7 +369,7 @@ class BaseORMAdapter(ABC):
         pass
 
     @abstractmethod
-    def get_model_columns(self, model: Type[ModelType]) -> Dict[str, Any]:
+    def get_model_columns(self, model: type[ModelType]) -> dict[str, Any]:
         """Get model column information.
 
         Args:

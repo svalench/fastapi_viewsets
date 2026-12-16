@@ -29,11 +29,10 @@ def sqlalchemy_adapter():
     
     # Create test table
     from sqlalchemy import Column, Integer, String, Boolean
-    from sqlalchemy.ext.declarative import declarative_base
     
     Base = adapter.get_base()
     
-    class TestModel(Base):
+    class FixtureModel(Base):
         __tablename__ = "test_model"
         id = Column(Integer, primary_key=True)
         name = Column(String, nullable=False)

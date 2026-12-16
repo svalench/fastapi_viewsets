@@ -5,22 +5,21 @@ into FastAPI ``APIRouter`` routes in exactly the same way. The logic is
 collected here as a mixin to avoid two divergent copies.
 """
 
-from __future__ import annotations
-
 import functools
 import inspect
 import types
 from collections.abc import Iterable
 from copy import deepcopy
-from typing import Any, Callable, Dict, List, Optional, Type
+from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, create_model, field_validator
 
 from fastapi_viewsets.constants import MAP_METHODS
-from fastapi_viewsets.filtering import ListConfig
+from fastapi_viewsets.filtering import FILTER_OPS, ListConfig, filter_schema
 from fastapi_viewsets.permissions import _PermissionsMixin
+from fastapi_viewsets.routing import register_actions
 
 # Routing order matters: routes without path parameters must be added
 # before routes that use them, otherwise FastAPI may match LIST against
@@ -31,10 +30,10 @@ _RESTORE_SPEC = {"method": "restore_element", "http_method": "POST", "path": "/{
 
 # Cache of generated partial (all-optional) PATCH body models, keyed by
 # the source schema, so repeated ``register()`` calls reuse one model.
-_PARTIAL_MODEL_CACHE: Dict[type, type] = {}
+_PARTIAL_MODEL_CACHE: dict[type, type] = {}
 
 
-def _build_partial_model(model: Type[BaseModel]) -> Type[BaseModel]:
+def _build_partial_model(model: type[BaseModel]) -> type[BaseModel]:
     """Build a variant with omittable fields for PATCH bodies.
 
     PATCH semantics require that clients may send any subset of fields,
@@ -50,7 +49,7 @@ def _build_partial_model(model: Type[BaseModel]) -> Type[BaseModel]:
     if not hasattr(model, "model_fields"):  # pragma: no cover - pydantic v1 fallback
         return model
 
-    fields: Dict[str, Any] = {}
+    fields: dict[str, Any] = {}
     for name, field_info in model.model_fields.items():
         # Only field presence changes. Copy the FieldInfo so constraints,
         # aliases and metadata survive without mutating the original schema.
@@ -81,7 +80,7 @@ def _build_partial_model(model: Type[BaseModel]) -> Type[BaseModel]:
     return partial
 
 
-def _clone_bound_method(bound: Any, annotation_overrides: Dict[str, Any]) -> Any:
+def _clone_bound_method(bound: Any, annotation_overrides: dict[str, Any]) -> Any:
     """Return a per-instance copy of a bound method with patched annotations.
 
     ``register()`` is called once per viewset instance, but CRUD handlers
@@ -131,23 +130,31 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
     ``delete_element``) used by :data:`MAP_METHODS`.
     """
 
-    ALLOWED_METHODS: List[str]
+    ALLOWED_METHODS: list[str]
     allowed_methods: Optional[list[str]] = None
     endpoint: Optional[str] = None
-    create_model: Optional[Type[BaseModel]] = None
-    update_model: Optional[Type[BaseModel]] = None
-    patch_model: Optional[Type[BaseModel]] = None
+    create_model: Optional[type[BaseModel]] = None
+    update_model: Optional[type[BaseModel]] = None
+    patch_model: Optional[type[BaseModel]] = None
     _registered_methods: set[str]
     _registered_actions: set[tuple[str, str]]
     _config: ListConfig
     _cursor: bool
+    _page_schema: type[BaseModel]
     _types: dict[str, Any]
+
+    response_model: Optional[type[BaseModel]] = None
+    list_model: Optional[type[BaseModel]] = None
+
+    def get_response_model(self, action: str):
+        """Return the response schema at registration time."""
+        return self.list_model if action == "LIST" else self.response_model
 
     def register(
         self,
-        methods: Optional[List[str]] = None,
+        methods: Optional[list[str]] = None,
         oauth_protect: Optional[OAuth2PasswordBearer] = None,
-        protected_methods: Optional[List[str]] = None,
+        protected_methods: Optional[list[str]] = None,
         auth_dependency: Optional[Callable[..., Any]] = None,
     ) -> None:
         """Register CRUD endpoints on this router.
@@ -203,8 +210,6 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
             key=lambda m: _METHOD_ORDER.index(m) if m in _METHOD_ORDER else len(_METHOD_ORDER),
         )
 
-        from fastapi_viewsets.routing import register_actions
-
         register_actions(self, auth_dependency, oauth_protect, protected_methods)
         for method in sorted_methods:
             if method in self._registered_methods:
@@ -215,77 +220,9 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
                     f"Unknown method: {method}. " f"Allowed methods: {list(MAP_METHODS.keys())}"
                 )
 
-            handler = getattr(self, spec["method"])
-
-            # Hint FastAPI/Pydantic about the body schema if the handler
-            # carries an ``item`` parameter. The handler is cloned first
-            # so patching never mutates the shared class-level function
-            # (which would leak this viewset's schema into other
-            # viewsets). PATCH gets an all-optional partial model so
-            # clients may send any subset of fields.
-            if (self.create_model or self.update_model or self.patch_model) and "item" in getattr(
-                handler, "__annotations__", {}
-            ):
-                body_model = self.create_model if method == "POST" else self.update_model
-                if method == "PATCH":
-                    body_model = self.patch_model or (
-                        _build_partial_model(body_model) if body_model else None
-                    )
-                if body_model is None:
-                    raise ValueError(f"Provide a body schema for {method}")
-                if getattr(self, "nested", None) is not None:
-                    body_model = self._nested_body_model(body_model)
-                if getattr(self, "_resolved_owner_field", None):
-                    body_model = self._permission_body_model(body_model)
-                handler = _clone_bound_method(handler, {"item": body_model})
-
-            original_doc = handler.__doc__
-            handler_globals = getattr(handler, "__globals__", {})
-
-            # PUT vs PATCH share an underlying handler but differ in the
-            # ``partial`` flag.
-            if spec["method"] == "update_element":
-                handler = functools.partial(handler, partial=method == "PATCH")
-                handler.__doc__ = original_doc
-
-            if method in protected_methods and oauth_protect is not None:
-                handler = functools.partial(handler, token=Depends(oauth_protect))
-                handler.__doc__ = original_doc
-
-            if method == "LIST" and "limit" in inspect.signature(handler).parameters:
-                handler = functools.partial(handler)
-                handler.__doc__ = original_doc
-                params = []
-                for param in inspect.signature(handler).parameters.values():
-                    if param.name == "offset" and self._cursor:
-                        continue
-                    if param.name == "limit" and (
-                        self._cursor
-                        or self._config.page_size != 10
-                        or self._config.max_page_size != 10000
-                    ):
-                        param = param.replace(
-                            default=Query(
-                                self._config.page_size,
-                                ge=int(self._cursor),
-                                le=self._config.max_page_size,
-                            )
-                        )
-                    params.append(param)
-                vars(handler)["__signature__"] = inspect.signature(handler).replace(
-                    parameters=params
-                )
-
-            if isinstance(handler, functools.partial):
-                if spec["method"] == "update_element":
-                    signature = inspect.signature(handler)
-                    vars(handler)["__signature__"] = signature.replace(
-                        parameters=[p for p in signature.parameters.values() if p.name != "partial"]
-                    )
-                # Older FastAPI resolves postponed annotations using the
-                # callable's globals. A partial does not expose them itself.
-                vars(handler)["__globals__"] = handler_globals
-
+            handler = self._build_handler(
+                method, spec, oauth_protect if method in protected_methods else None
+            )
             endpoint = (self.endpoint or "") + spec.get("path", "")
             response_model = self._build_response_model(spec)
             route_name = self._build_route_name(method)
@@ -320,7 +257,81 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
 
     # --- helpers ---------------------------------------------------
 
-    def _build_openapi_extra(self, spec) -> Optional[Dict[str, Any]]:
+    def _build_handler(self, method, spec, oauth_protect):
+        """Bind per-operation models and dependencies without mutating shared methods."""
+        handler = getattr(self, spec["method"])
+
+        # Hint FastAPI/Pydantic about the body schema if the handler
+        # carries an ``item`` parameter. The handler is cloned first
+        # so patching never mutates the shared class-level function
+        # (which would leak this viewset's schema into other
+        # viewsets). PATCH gets an all-optional partial model so
+        # clients may send any subset of fields.
+        if (self.create_model or self.update_model or self.patch_model) and "item" in getattr(
+            handler, "__annotations__", {}
+        ):
+            body_model = self.create_model if method == "POST" else self.update_model
+            if method == "PATCH":
+                body_model = self.patch_model or (
+                    _build_partial_model(body_model) if body_model else None
+                )
+            if body_model is None:
+                raise ValueError(f"Provide a body schema for {method}")
+            if getattr(self, "nested", None) is not None:
+                body_model = self._nested_body_model(body_model)
+            if getattr(self, "_resolved_owner_field", None):
+                body_model = self._permission_body_model(body_model)
+            handler = _clone_bound_method(handler, {"item": body_model})
+
+        original_doc = handler.__doc__
+        handler_globals = getattr(handler, "__globals__", {})
+
+        # PUT vs PATCH share an underlying handler but differ in the
+        # ``partial`` flag.
+        if spec["method"] == "update_element":
+            handler = functools.partial(handler, partial=method == "PATCH")
+            handler.__doc__ = original_doc
+
+        if oauth_protect is not None:
+            handler = functools.partial(handler, token=Depends(oauth_protect))
+            handler.__doc__ = original_doc
+
+        if method == "LIST" and "limit" in inspect.signature(handler).parameters:
+            handler = functools.partial(handler)
+            handler.__doc__ = original_doc
+            params = []
+            for original in inspect.signature(handler).parameters.values():
+                param = original
+                if param.name == "offset" and self._cursor:
+                    continue
+                if param.name == "limit" and (
+                    self._cursor
+                    or self._config.page_size != ListConfig.page_size
+                    or self._config.max_page_size != ListConfig.max_page_size
+                ):
+                    param = param.replace(
+                        default=Query(
+                            self._config.page_size,
+                            ge=int(self._cursor),
+                            le=self._config.max_page_size,
+                        )
+                    )
+                params.append(param)
+            vars(handler)["__signature__"] = inspect.signature(handler).replace(parameters=params)
+
+        if isinstance(handler, functools.partial):
+            if spec["method"] == "update_element":
+                signature = inspect.signature(handler)
+                vars(handler)["__signature__"] = signature.replace(
+                    parameters=[p for p in signature.parameters.values() if p.name != "partial"]
+                )
+            # Older FastAPI resolves postponed annotations using the
+            # callable's globals. A partial does not expose them itself.
+            vars(handler)["__globals__"] = handler_globals
+
+        return handler
+
+    def _build_openapi_extra(self, spec) -> Optional[dict[str, Any]]:
         """Document dynamic LIST filter parameters in OpenAPI.
 
         Filters are parsed from ``request.query_params`` at runtime, so
@@ -330,7 +341,6 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
         """
         if not spec.get("is_list"):
             return None
-        from fastapi_viewsets.filtering import FILTER_OPS
 
         parameters = []
         if self._cursor:
@@ -345,7 +355,7 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
             )
         for name in self._config.filters:
             adapter = self._types.get(name)
-            schema = adapter.json_schema() if adapter else {"type": "string"}
+            schema = filter_schema(adapter) if adapter else {"type": "string"}
             for op in ("eq", *FILTER_OPS):
                 parameters.append(
                     {
@@ -365,7 +375,7 @@ class _RegisterMixin(_PermissionsMixin, APIRouter):
             if self._cursor:
                 return self._page_schema
             schema = self.get_response_model("LIST")
-            return List[schema] if schema else None
+            return types.GenericAlias(list, schema) if schema else None
         return self.get_response_model(spec["http_method"])
 
     def _build_route_name(self, method: str) -> str:

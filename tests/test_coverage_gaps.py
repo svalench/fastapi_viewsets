@@ -19,8 +19,10 @@ class TestCoverageGaps:
         from fastapi_viewsets.db_conf import get_orm_adapter
         from unittest.mock import Mock, patch
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_exception_handling"
@@ -63,8 +65,10 @@ class TestCoverageGaps:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_coverage_gap"
@@ -97,8 +101,10 @@ class TestCoverageGaps:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_unknown_method"
@@ -127,8 +133,10 @@ class TestCoverageGaps:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_not_iterable"
@@ -156,8 +164,10 @@ class TestCoverageGaps:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_not_iterable"
@@ -186,8 +196,10 @@ class TestCoverageGaps:
         from fastapi_viewsets.db_conf import get_orm_adapter
         from fastapi import HTTPException
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_empty_id"
@@ -224,8 +236,10 @@ class TestCoverageGaps:
         from fastapi_viewsets.db_conf import get_orm_adapter
         from unittest.mock import Mock, patch
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_exception_handling"
@@ -266,8 +280,10 @@ class TestCoverageGaps:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_coverage_gap"
@@ -298,8 +314,10 @@ class TestCoverageGaps:
         from sqlalchemy import Column, Integer, String
         from fastapi_viewsets.db_conf import get_orm_adapter
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_unknown_method"
@@ -330,8 +348,10 @@ class TestCoverageGaps:
         from fastapi_viewsets.db_conf import get_orm_adapter
         from fastapi import HTTPException
         
+        from sqlalchemy.orm import declarative_base
+
         adapter = get_orm_adapter()
-        Base = adapter.get_base()
+        Base = declarative_base()
         
         class TestModel(Base):
             __tablename__ = "test_async_empty_id"
@@ -536,7 +556,7 @@ class TestCoverageGaps:
         import fastapi_viewsets.orm.factory as factory_module
         
         # Reset the singleton
-        factory_module._default_adapter = None
+        factory_module.ORMFactory.reset_default_adapter()
         
         adapter1 = ORMFactory.get_default_adapter()
         adapter2 = ORMFactory.get_default_adapter()

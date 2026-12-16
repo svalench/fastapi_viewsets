@@ -1,7 +1,8 @@
 """Factory for creating ORM adapters based on configuration."""
 
+import json
 import os
-from typing import Any, Dict, Optional
+from typing import Any, Optional
 
 from dotenv import load_dotenv
 
@@ -12,14 +13,12 @@ from fastapi_viewsets.orm.base import BaseORMAdapter
 # Load environment variables
 load_dotenv(f"{BASE_DIR}.env")
 
-# Global adapter instance (single source of truth)
-_default_adapter: Optional[BaseORMAdapter] = None
-
 
 class ORMFactory:
     """Factory for creating ORM adapters."""
 
-    _adapters: Dict[str, type] = {}
+    _default_adapter: Optional[BaseORMAdapter] = None
+    _adapters: dict[str, type] = {}
 
     @classmethod
     def register_adapter(cls, orm_type: str, adapter_class: type):
@@ -33,7 +32,7 @@ class ORMFactory:
 
     @classmethod
     def create_adapter(
-        cls, orm_type: str, config: Optional[Dict[str, Any]] = None
+        cls, orm_type: str, config: Optional[dict[str, Any]] = None
     ) -> BaseORMAdapter:
         """Create an ORM adapter instance.
 
@@ -92,7 +91,6 @@ class ORMFactory:
                 raise ValueError("TORTOISE_DATABASE_URL or DATABASE_URL must be set")
 
             models_str = os.getenv("TORTOISE_MODELS", "[]")
-            import json
 
             try:
                 models = json.loads(models_str)
@@ -125,10 +123,9 @@ class ORMFactory:
         Returns:
             Default ORM adapter instance (singleton)
         """
-        global _default_adapter
-        if _default_adapter is None:
-            _default_adapter = cls.get_adapter_from_env()
-        return _default_adapter
+        if cls._default_adapter is None:
+            cls._default_adapter = cls.get_adapter_from_env()
+        return cls._default_adapter
 
     @classmethod
     def reset_default_adapter(cls) -> None:
@@ -138,34 +135,4 @@ class ORMFactory:
         configuration. The next call to :meth:`get_default_adapter` will
         rebuild the adapter from environment variables.
         """
-        global _default_adapter
-        _default_adapter = None
-
-
-# Register built-in adapters
-def _register_builtin_adapters():
-    """Register built-in ORM adapters."""
-    try:
-        from fastapi_viewsets.orm.sqlalchemy_adapter import SQLAlchemyAdapter
-
-        ORMFactory.register_adapter("sqlalchemy", SQLAlchemyAdapter)
-    except ImportError:
-        pass
-
-    try:
-        from fastapi_viewsets.orm.tortoise_adapter import TortoiseAdapter
-
-        ORMFactory.register_adapter("tortoise", TortoiseAdapter)
-    except ImportError:
-        pass
-
-    try:
-        from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
-
-        ORMFactory.register_adapter("peewee", PeeweeAdapter)
-    except ImportError:
-        pass
-
-
-# Auto-register on import
-_register_builtin_adapters()
+        cls._default_adapter = None

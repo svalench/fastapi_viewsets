@@ -1,20 +1,34 @@
 """Peewee ORM adapter implementation."""
 
+import re
+from contextlib import nullcontext
 from functools import wraps
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Type, Union
+from typing import TYPE_CHECKING, Any, Callable, Optional, Union
 
 from fastapi import HTTPException
 from starlette import status
 
 from fastapi_viewsets.filtering import FilterMap, iter_filters
 from fastapi_viewsets.orm.base import BaseORMAdapter
+from fastapi_viewsets.pagination import column_seek
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
 if TYPE_CHECKING:
     from peewee import Database
 
 try:
-    from peewee import Database, DoesNotExist, Model
+    from peewee import (
+        JOIN,
+        Database,
+        DoesNotExist,
+        ForeignKeyField,
+        Model,
+        MySQLDatabase,
+        PostgresqlDatabase,
+        SqliteDatabase,
+        fn,
+        prefetch,
+    )
     from peewee import IntegrityError as PeeweeIntegrityError
 
     PEEWEE_AVAILABLE = True
@@ -65,17 +79,12 @@ class PeeweeAdapter(BaseORMAdapter):
 
         # Parse database URL
         if self.database_url.startswith("sqlite:///"):
-            from peewee import SqliteDatabase
-
             db_path = self.database_url.replace("sqlite:///", "")
             self.database = SqliteDatabase(db_path)
         elif self.database_url.startswith("postgresql://") or self.database_url.startswith(
             "postgres://"
         ):
             # Parse postgresql://user:password@host:port/database
-            import re
-
-            from playhouse.postgres_ext import PostgresqlDatabase
 
             match = re.match(
                 r"postgres(ql)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", self.database_url
@@ -88,10 +97,6 @@ class PeeweeAdapter(BaseORMAdapter):
             else:
                 raise ValueError(f"Invalid PostgreSQL URL format: {self.database_url}")
         elif self.database_url.startswith("mysql://"):
-            import re
-
-            from peewee import MySQLDatabase
-
             match = re.match(r"mysql://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", self.database_url)
             if match:
                 user, password, host, port, database = match.groups()
@@ -118,7 +123,7 @@ class PeeweeAdapter(BaseORMAdapter):
         """
         raise NotImplementedError("Peewee ORM is sync-only. Use get_session() instead.")
 
-    def get_base(self) -> Type:
+    def get_base(self) -> type:
         """Get Peewee base model class."""
         if not PEEWEE_AVAILABLE:
             raise ImportError("Peewee is not installed")
@@ -131,13 +136,11 @@ class PeeweeAdapter(BaseORMAdapter):
 
     def close(self):
         """Close the current thread's connection."""
-        if not self.database.is_closed():
+        if self.database is not None and not self.database.is_closed():
             self.database.close()
 
     @staticmethod
     def _join_relations(model, query, relations):
-        from peewee import JOIN
-
         for name in dict.fromkeys(relations or ()):
             fk = getattr(model, name)
             target = fk.rel_model.alias()
@@ -149,29 +152,27 @@ class PeeweeAdapter(BaseORMAdapter):
 
     @staticmethod
     def _prefetch(model, query, relations):
-        from peewee import prefetch
-
         children = [getattr(model, name).rel_model.select() for name in relations]
         return prefetch(query, *children)
 
     @_connection
-    def get_list_queryset(
+    def get_list_queryset(  # noqa: PLR0917 - preserve public positional arguments
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
-        cursor_values: Optional[List[Any]] = None,
-    ) -> List[Any]:
+        scope: Optional[dict[str, Any]] = None,
+        cursor_values: Optional[list[Any]] = None,
+    ) -> list[Any]:
         """Get list of elements from database with pagination support (synchronous)."""
         if limit == 0:
             return []
@@ -181,8 +182,6 @@ class PeeweeAdapter(BaseORMAdapter):
             queryset = queryset.where(self._soft_delete_clause(model, soft_delete))
         queryset = self._join_relations(model, queryset, select_related)
         if search and search_fields:
-            from peewee import fn
-
             term = search.strip()
             clauses = [
                 fn.LOWER(getattr(model, field_name)).contains(term.lower())
@@ -222,8 +221,6 @@ class PeeweeAdapter(BaseORMAdapter):
             if order_tokens:
                 queryset = queryset.order_by(*order_tokens)
         if cursor_values:
-            from fastapi_viewsets.pagination import column_seek
-
             queryset = queryset.where(column_seek(model, ordering, cursor_values))
         if offset:
             queryset = queryset.offset(offset)
@@ -236,27 +233,27 @@ class PeeweeAdapter(BaseORMAdapter):
 
     async def get_list_queryset_async(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
         *args,
         **kwargs,
-    ) -> List[Any]:
+    ) -> list[Any]:
         """Get list of elements (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
 
     @_connection
     def get_element_by_id(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
     ) -> Any:
         """Get single element by ID from database (synchronous)."""
         try:
@@ -271,13 +268,13 @@ class PeeweeAdapter(BaseORMAdapter):
                     raise HTTPException(404, "Element not found")
                 return rows[0]
             return queryset.get()
-        except DoesNotExist:
+        except DoesNotExist as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
-            )
+            ) from exc
 
     async def get_element_by_id_async(
-        self, model: Type[Any], db_session: Callable[[], Any], id: Union[int, str], *args, **kwargs
+        self, model: type[Any], db_session: Callable[[], Any], id: Union[int, str], *args, **kwargs
     ) -> Any:
         """Get single element by ID (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
@@ -285,12 +282,12 @@ class PeeweeAdapter(BaseORMAdapter):
     @_connection
     def create_element(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         relations=None,
     ) -> Any:
         """Create new element in database (synchronous)."""
@@ -329,18 +326,18 @@ class PeeweeAdapter(BaseORMAdapter):
             return self._hydrate(model, instance, relations)
         except HTTPException:
             raise
-        except PeeweeIntegrityError:
+        except PeeweeIntegrityError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Integrity error: a database constraint was violated",
-            )
-        except Exception:
+            ) from exc
+        except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error creating element"
-            )
+            ) from exc
 
     async def create_element_async(
-        self, model: Type[Any], db_session: Callable[[], Any], data: Dict[str, Any]
+        self, model: type[Any], db_session: Callable[[], Any], data: dict[str, Any]
     ) -> Any:
         """Create new element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
@@ -348,19 +345,18 @@ class PeeweeAdapter(BaseORMAdapter):
     @_connection
     def update_element(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> Any:
         """Update element in database (synchronous)."""
-        from contextlib import nullcontext
 
         transaction = model._meta.database.atomic() if before_write else nullcontext()
         with transaction:
@@ -375,10 +371,10 @@ class PeeweeAdapter(BaseORMAdapter):
                     instance = query.get()
                 else:
                     instance = model.get_by_id(id)
-            except DoesNotExist:
+            except DoesNotExist as exc:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
-                )
+                ) from exc
 
             if before_write is not None:
                 data = before_write(self._hydrate(model, instance, relations))
@@ -418,10 +414,10 @@ class PeeweeAdapter(BaseORMAdapter):
 
     async def update_element_async(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
     ) -> Any:
         """Update element (asynchronous) - not supported by Peewee."""
@@ -430,17 +426,16 @@ class PeeweeAdapter(BaseORMAdapter):
     @_connection
     def delete_element(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> bool:
         """Delete element from database by ID (synchronous)."""
-        from contextlib import nullcontext
 
         transaction = model._meta.database.atomic() if before_write else nullcontext()
         with transaction:
@@ -469,22 +464,22 @@ class PeeweeAdapter(BaseORMAdapter):
                     instance = model.get_by_id(id)
                 instance.delete_instance()
                 return True
-            except DoesNotExist:
+            except DoesNotExist as exc:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
-                )
-            except Exception:
+                ) from exc
+            except Exception as exc:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail="Error deleting element"
-                )
+                ) from exc
 
     async def delete_element_async(
-        self, model: Type[Any], db_session: Callable[[], Any], id: Union[int, str]
+        self, model: type[Any], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
 
-    def get_model_columns(self, model: Type[Any]) -> Dict[str, Any]:
+    def get_model_columns(self, model: type[Any]) -> dict[str, Any]:
         """Get model column information."""
         columns = {}
         for field_name, field in model._meta.fields.items():
@@ -530,7 +525,6 @@ class PeeweeAdapter(BaseORMAdapter):
 
     def _scoped_data(self, model, data, scope, *, create=False):
         """Peewee create ожидает имя FK-поля (owner), а не object_id_name (owner_id)."""
-        from peewee import ForeignKeyField
 
         result = dict(data)
         for field, value in (scope or {}).items():
@@ -556,11 +550,6 @@ class PeeweeAdapter(BaseORMAdapter):
         return query
 
     def discover_user_foreign_keys(self, model, user_model):
-        try:
-            from peewee import ForeignKeyField
-        except ImportError:  # pragma: no cover
-            return []
-
         matches: list[str] = []
         for name, info in model._meta.fields.items():
             if isinstance(info, ForeignKeyField) and not info.primary_key:

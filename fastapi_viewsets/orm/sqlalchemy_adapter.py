@@ -1,10 +1,13 @@
 """SQLAlchemy ORM adapter implementation."""
 
 from functools import lru_cache
-from typing import Any, Callable, Dict, List, Optional, Type, Union
+from typing import Any, Callable, Optional, Union, cast
+from uuid import UUID
 
+import sqlalchemy
 from fastapi import HTTPException
-from sqlalchemy import or_, select, update
+from sqlalchemy import literal, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.declarative import DeclarativeMeta
@@ -14,6 +17,7 @@ from starlette import status
 from fastapi_viewsets._compat import to_async_database_url
 from fastapi_viewsets.filtering import FilterMap, iter_filters
 from fastapi_viewsets.orm.base import BaseORMAdapter, ModelType
+from fastapi_viewsets.pagination import column_seek
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
 try:
@@ -24,6 +28,11 @@ try:
     SQLALCHEMY_AVAILABLE = True
 except ImportError:
     SQLALCHEMY_AVAILABLE = False
+
+
+def _ordered_value(value):
+    """Bind booleans as SQL values so ordered comparisons work on nullable columns."""
+    return literal(value) if isinstance(value, bool) else value
 
 
 class SQLAlchemyAdapter(BaseORMAdapter):
@@ -56,8 +65,6 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
     @staticmethod
     def _pk(model, value):
-        from uuid import UUID
-
         try:
             kind = model.id.property.columns[0].type.python_type
         except (AttributeError, NotImplementedError):
@@ -73,18 +80,24 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         query = self._soft_delete_scope(model, statement, soft_delete)
         return self._scope_query(model, query, scope).where(model.id == self._pk(model, id))
 
+    def _created_query(self, model, item, relations):
+        """Read a flushed row together with its response relationships."""
+        stmt = select(model).where(model.id == item.id).execution_options(populate_existing=True)
+        return self._loaded(model, stmt, relations), item.id
+
     def _changes(self, model, data, scope, soft_delete):
         if scope:
             data = self._scoped_data(model, data, scope)
         if soft_delete:
             data = soft_delete.update_data(data)
-        keys = self._column_info(getattr(model, "__mapper__"))[0]
+        keys = self._column_info(sqlalchemy.inspect(model))[0]
         return {key: value for key, value in data.items() if key not in keys}
 
     @staticmethod
     @lru_cache(maxsize=256)
     def _column_info(mapper):
-        keys, required = set(), set()
+        keys: set[str] = set()
+        required: set[str] = set()
         for prop in mapper.column_attrs:
             col = prop.columns[0]
             if col.primary_key:
@@ -196,11 +209,12 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
     def _apply_list_clauses(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         stmt: Any,
+        *,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
     ) -> Any:
         """Apply search, ordering and filters to a query or statement.
@@ -222,13 +236,13 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                 elif op == "ne":
                     stmt = stmt.filter(column != value)
                 elif op == "gt":
-                    stmt = stmt.filter(column > value)
+                    stmt = stmt.filter(column > _ordered_value(value))
                 elif op == "gte":
-                    stmt = stmt.filter(column >= value)
+                    stmt = stmt.filter(column >= _ordered_value(value))
                 elif op == "lt":
-                    stmt = stmt.filter(column < value)
+                    stmt = stmt.filter(column < _ordered_value(value))
                 elif op == "lte":
-                    stmt = stmt.filter(column <= value)
+                    stmt = stmt.filter(column <= _ordered_value(value))
                 elif op == "contains":
                     stmt = stmt.filter(column.ilike(f"%{value}%"))
                 elif op == "in":
@@ -246,23 +260,23 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
         return stmt
 
-    def get_list_queryset(
+    def get_list_queryset(  # noqa: PLR0917 - preserve public positional arguments
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Session],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
-        cursor_values: Optional[List[Any]] = None,
-    ) -> List[ModelType]:
+        scope: Optional[dict[str, Any]] = None,
+        cursor_values: Optional[list[Any]] = None,
+    ) -> list[ModelType]:
         """Get list of elements from database with pagination support (synchronous)."""
         db = db_session()
         try:
@@ -273,12 +287,17 @@ class SQLAlchemyAdapter(BaseORMAdapter):
             queryset = self._scope_query(model, queryset, scope)
             queryset = self._loaded(model, queryset, (select_related, prefetch_related))
             queryset = self._apply_list_clauses(
-                model, queryset, search, search_fields, ordering, filters
+                model,
+                queryset,
+                search=search,
+                search_fields=search_fields,
+                ordering=ordering,
+                filters=filters,
             )
             if cursor_values:
-                from fastapi_viewsets.pagination import column_seek
-
-                queryset = queryset.filter(column_seek(model, ordering, cursor_values))
+                queryset = queryset.filter(
+                    column_seek(model, ordering, [_ordered_value(v) for v in cursor_values])
+                )
             if limit is not None and limit > 0:
                 queryset = queryset.limit(limit)
             if offset:
@@ -287,23 +306,23 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         finally:
             db.close()
 
-    async def get_list_queryset_async(
+    async def get_list_queryset_async(  # noqa: PLR0917 - preserve public positional arguments
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], AsyncSession],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
-        cursor_values: Optional[List[Any]] = None,
-    ) -> List[ModelType]:
+        scope: Optional[dict[str, Any]] = None,
+        cursor_values: Optional[list[Any]] = None,
+    ) -> list[ModelType]:
         """Get list of elements from database with pagination support (asynchronous)."""
         db = db_session()
         try:
@@ -313,11 +332,18 @@ class SQLAlchemyAdapter(BaseORMAdapter):
             stmt = self._soft_delete_scope(model, select(model), soft_delete)
             stmt = self._scope_query(model, stmt, scope)
             stmt = self._loaded(model, stmt, (select_related, prefetch_related))
-            stmt = self._apply_list_clauses(model, stmt, search, search_fields, ordering, filters)
+            stmt = self._apply_list_clauses(
+                model,
+                stmt,
+                search=search,
+                search_fields=search_fields,
+                ordering=ordering,
+                filters=filters,
+            )
             if cursor_values:
-                from fastapi_viewsets.pagination import column_seek
-
-                stmt = stmt.filter(column_seek(model, ordering, cursor_values))
+                stmt = stmt.filter(
+                    column_seek(model, ordering, [_ordered_value(v) for v in cursor_values])
+                )
             if limit is not None and limit > 0:
                 stmt = stmt.limit(limit)
             if offset:
@@ -329,22 +355,21 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
     def get_element_by_id(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Session],
         id: Union[int, str],
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
     ) -> ModelType:
         """Get single element by ID from database (synchronous)."""
         db = db_session()
         try:
-            queryset = self._soft_delete_scope(model, db.query(model), soft_delete)
-            queryset = self._scope_query(model, queryset, scope)
+            queryset = self._target(model, db.query(model), id, scope, soft_delete)
             queryset = self._loaded(model, queryset, (select_related, prefetch_related))
-            result = queryset.filter(getattr(model, "id") == self._pk(model, id)).first()
+            result = queryset.first()
             if not result:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
@@ -355,22 +380,19 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
     async def get_element_by_id_async(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], AsyncSession],
         id: Union[int, str],
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
     ) -> ModelType:
         """Get single element by ID from database (asynchronous)."""
         db = db_session()
         try:
-            stmt = self._soft_delete_scope(model, select(model), soft_delete).where(
-                getattr(model, "id") == self._pk(model, id)
-            )
-            stmt = self._scope_query(model, stmt, scope)
+            stmt = self._target(model, select(model), id, scope, soft_delete)
             stmt = self._loaded(model, stmt, (select_related, prefetch_related))
             result = await db.execute(stmt)
             element = result.unique().scalar_one_or_none()
@@ -384,12 +406,12 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
     def create_element(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Session],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         relations=None,
     ) -> ModelType:
         """Create new element in database (synchronous)."""
@@ -401,7 +423,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         try:
             # Never pass a NULL primary key explicitly — some backends
             # (e.g. PostgreSQL) reject it instead of autoincrementing.
-            pk_cols, required_fields = self._column_info(getattr(model, "__mapper__"))
+            pk_cols, required_fields = self._column_info(sqlalchemy.inspect(model))
             data = {k: v for k, v in data.items() if not (v is None and k in pk_cols)}
             provided_fields = {k for k, v in data.items() if v is not None}
             if scope is not None:
@@ -419,15 +441,8 @@ class SQLAlchemyAdapter(BaseORMAdapter):
             db.add(queryset)
             if relations:
                 db.flush()
-                stmt = self._loaded(
-                    model,
-                    select(model).where(getattr(model, "id") == getattr(queryset, "id")),
-                    relations,
-                )
-                queryset = self._row(
-                    db.execute(stmt.execution_options(populate_existing=True)),
-                    getattr(queryset, "id"),
-                )
+                stmt, created_id = self._created_query(model, queryset, relations)
+                queryset = self._row(db.execute(stmt), created_id)
                 db.expunge_all()
                 db.commit()
             else:
@@ -437,31 +452,33 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         except HTTPException:
             db.rollback()
             raise
-        except IntegrityError:
+        except IntegrityError as exc:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Integrity error: a database constraint was violated",
-            )
-        except SQLAlchemyError:
+            ) from exc
+        except SQLAlchemyError as exc:
             db.rollback()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Database error")
-        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Database error"
+            ) from exc
+        except Exception as exc:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error creating element"
-            )
+            ) from exc
         finally:
             db.close()
 
     async def create_element_async(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], AsyncSession],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         relations=None,
     ) -> ModelType:
         """Create new element in database (asynchronous)."""
@@ -473,7 +490,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         try:
             # Never pass a NULL primary key explicitly — some backends
             # (e.g. PostgreSQL) reject it instead of autoincrementing.
-            pk_cols, required_fields = self._column_info(getattr(model, "__mapper__"))
+            pk_cols, required_fields = self._column_info(sqlalchemy.inspect(model))
             data = {k: v for k, v in data.items() if not (v is None and k in pk_cols)}
             provided_fields = {k for k, v in data.items() if v is not None}
             if scope is not None:
@@ -491,15 +508,8 @@ class SQLAlchemyAdapter(BaseORMAdapter):
             db.add(queryset)
             if relations:
                 await db.flush()
-                stmt = self._loaded(
-                    model,
-                    select(model).where(getattr(model, "id") == getattr(queryset, "id")),
-                    relations,
-                )
-                queryset = self._row(
-                    await db.execute(stmt.execution_options(populate_existing=True)),
-                    getattr(queryset, "id"),
-                )
+                stmt, created_id = self._created_query(model, queryset, relations)
+                queryset = self._row(await db.execute(stmt), created_id)
                 db.expunge_all()
                 await db.commit()
             else:
@@ -509,33 +519,35 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         except HTTPException:
             await db.rollback()
             raise
-        except IntegrityError:
+        except IntegrityError as exc:
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Integrity error: a database constraint was violated",
-            )
-        except SQLAlchemyError:
+            ) from exc
+        except SQLAlchemyError as exc:
             await db.rollback()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Database error")
-        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Database error"
+            ) from exc
+        except Exception as exc:
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error creating element"
-            )
+            ) from exc
         finally:
             await db.close()
 
     def update_element(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Session],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> ModelType:
@@ -558,7 +570,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                 result = self._row(db.execute(stmt.returning(model)), id)
             else:
                 changed = db.execute(stmt)
-                if getattr(changed, "rowcount") == 0:
+                if cast(CursorResult, changed).rowcount == 0:
                     raise HTTPException(404, "Element not found")
                 hydrated = self._loaded(model, lookup, relations).execution_options(
                     populate_existing=True
@@ -567,36 +579,38 @@ class SQLAlchemyAdapter(BaseORMAdapter):
             db.expunge_all()
             db.commit()
             return result
-        except IntegrityError:
+        except IntegrityError as exc:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Integrity error: a database constraint was violated",
-            )
-        except SQLAlchemyError:
+            ) from exc
+        except SQLAlchemyError as exc:
             db.rollback()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Database error")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Database error"
+            ) from exc
         except HTTPException:
             db.rollback()
             raise
-        except Exception:
+        except Exception as exc:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error updating element"
-            )
+            ) from exc
         finally:
             db.close()
 
     async def update_element_async(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], AsyncSession],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> ModelType:
@@ -619,7 +633,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                 result = self._row(await db.execute(stmt.returning(model)), id)
             else:
                 changed = await db.execute(stmt)
-                if getattr(changed, "rowcount") == 0:
+                if cast(CursorResult, changed).rowcount == 0:
                     raise HTTPException(404, "Element not found")
                 hydrated = self._loaded(model, lookup, relations).execution_options(
                     populate_existing=True
@@ -628,34 +642,36 @@ class SQLAlchemyAdapter(BaseORMAdapter):
             db.expunge_all()
             await db.commit()
             return result
-        except IntegrityError:
+        except IntegrityError as exc:
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Integrity error: a database constraint was violated",
-            )
-        except SQLAlchemyError:
+            ) from exc
+        except SQLAlchemyError as exc:
             await db.rollback()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Database error")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Database error"
+            ) from exc
         except HTTPException:
             await db.rollback()
             raise
-        except Exception:
+        except Exception as exc:
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error updating element"
-            )
+            ) from exc
         finally:
             await db.close()
 
     def delete_element(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], Session],
         id: Union[int, str],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> bool:
@@ -681,7 +697,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                         **{soft_delete.field: soft_delete.deleted_value()}
                     ).execution_options(synchronize_session=False)
                 )
-                if getattr(changed, "rowcount") == 0:
+                if cast(CursorResult, changed).rowcount == 0:
                     raise HTTPException(404, "Element not found")
                 db.expunge(result)
             db.commit()
@@ -692,25 +708,27 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         except HTTPException:
             db.rollback()
             raise
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
             db.rollback()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Database error")
-        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Database error"
+            ) from exc
+        except Exception as exc:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error deleting element"
-            )
+            ) from exc
         finally:
             db.close()
 
     async def delete_element_async(
         self,
-        model: Type[ModelType],
+        model: type[ModelType],
         db_session: Callable[[], AsyncSession],
         id: Union[int, str],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> bool:
@@ -736,7 +754,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                         **{soft_delete.field: soft_delete.deleted_value()}
                     ).execution_options(synchronize_session=False)
                 )
-                if getattr(changed, "rowcount") == 0:
+                if cast(CursorResult, changed).rowcount == 0:
                     raise HTTPException(404, "Element not found")
                 db.expunge(result)
             await db.commit()
@@ -747,23 +765,23 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         except HTTPException:
             await db.rollback()
             raise
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
             await db.rollback()
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Database error")
-        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Database error"
+            ) from exc
+        except Exception as exc:
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error deleting element"
-            )
+            ) from exc
         finally:
             await db.close()
 
     def discover_user_foreign_keys(self, model, user_model):
-        from sqlalchemy import inspect
-
         user_table = getattr(user_model, "__tablename__", user_model.__table__.name)
         matches: list[str] = []
-        mapper = inspect(model)
+        mapper = sqlalchemy.inspect(model)
         for attribute in mapper.column_attrs:
             column = attribute.columns[0]
             if column.primary_key:
@@ -779,10 +797,10 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                         matches.append(name)
         return matches
 
-    def get_model_columns(self, model: Type[ModelType]) -> Dict[str, Any]:
+    def get_model_columns(self, model: type[ModelType]) -> dict[str, Any]:
         """Get model column information."""
         columns = {}
-        for col in getattr(model, "__table__").columns:
+        for col in sqlalchemy.inspect(model).local_table.columns:
             columns[col.name] = {
                 "nullable": col.nullable,
                 "primary_key": col.primary_key,
@@ -832,7 +850,6 @@ class SQLAlchemyAdapter(BaseORMAdapter):
     async def _change_deleted_state_async(
         self, model, db_session, id, config, *, restore, scope=None
     ):
-        from sqlalchemy import update
 
         db = db_session()
         try:
@@ -884,24 +901,18 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         return query
 
     def get_nested_field(self, model, field):
-        from sqlalchemy import inspect
-
-        attribute = inspect(model).column_attrs.get(field)
+        attribute = sqlalchemy.inspect(model).column_attrs.get(field)
         if attribute is None or len(attribute.columns) != 1 or attribute.columns[0].primary_key:
             raise ValueError("nested foreign key must be an existing non-primary-key field")
         return field, tuple({field, attribute.columns[0].name})
 
     def get_nested_parent_type(self, model):
-        from uuid import UUID
-
-        from sqlalchemy import inspect
-
-        attribute = inspect(model).column_attrs.get("id")
+        attribute = sqlalchemy.inspect(model).column_attrs.get("id")
         if (
             attribute is None
             or len(attribute.columns) != 1
             or not attribute.columns[0].primary_key
-            or len(inspect(model).primary_key) != 1
+            or len(sqlalchemy.inspect(model).primary_key) != 1
         ):
             raise ValueError("parent model must expose its primary key as 'id'")
         try:
@@ -911,10 +922,8 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         return kind if kind in (int, str, UUID) else str
 
     def validate_nested_parent(self, model, field, parent_model):
-        from sqlalchemy import inspect
-
-        column = inspect(model).column_attrs[field].columns[0]
-        parent_column = inspect(parent_model).column_attrs["id"].columns[0]
+        column = sqlalchemy.inspect(model).column_attrs[field].columns[0]
+        parent_column = sqlalchemy.inspect(parent_model).column_attrs["id"].columns[0]
         for reference in column.foreign_keys:
             target = reference.column
             if (

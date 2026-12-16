@@ -9,6 +9,7 @@ __all__ = ["BaseORMAdapter", "ORMFactory"]
 try:
     from fastapi_viewsets.orm.sqlalchemy_adapter import SQLAlchemyAdapter as SQLAlchemyAdapter
 
+    ORMFactory.register_adapter("sqlalchemy", SQLAlchemyAdapter)
     __all__.append("SQLAlchemyAdapter")
 except ImportError:
     pass
@@ -16,6 +17,7 @@ except ImportError:
 try:
     from fastapi_viewsets.orm.tortoise_adapter import TortoiseAdapter as TortoiseAdapter
 
+    ORMFactory.register_adapter("tortoise", TortoiseAdapter)
     __all__.append("TortoiseAdapter")
 except ImportError:
     pass
@@ -23,6 +25,7 @@ except ImportError:
 try:
     from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter as PeeweeAdapter
 
+    ORMFactory.register_adapter("peewee", PeeweeAdapter)
     __all__.append("PeeweeAdapter")
 except ImportError:
     pass

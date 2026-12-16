@@ -1,4 +1,4 @@
-from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
+from typing import Any, Callable, Optional, TypeVar, Union
 
 from pydantic import BaseModel
 
@@ -12,23 +12,23 @@ from fastapi_viewsets.utils import _list_extra_kwargs, _resolve_list_options
 ModelType = TypeVar("ModelType")
 
 
-async def get_list_queryset(
-    model: Type[ModelType],
+async def get_list_queryset(  # noqa: PLR0917 - preserve public positional arguments
+    model: type[ModelType],
     db_session: Callable[[], Any],
     limit: Optional[int] = None,
     offset: Optional[int] = None,
     orm_adapter: Optional[BaseORMAdapter] = None,
-    response_model: Optional[Type[BaseModel]] = None,
-    select_related: Optional[List[str]] = None,
-    prefetch_related: Optional[List[str]] = None,
+    response_model: Optional[type[BaseModel]] = None,
+    select_related: Optional[list[str]] = None,
+    prefetch_related: Optional[list[str]] = None,
     search: Optional[str] = None,
-    search_fields: Optional[List[str]] = None,
-    ordering: Optional[List[str]] = None,
-    filters: Optional[Dict[str, Any]] = None,
+    search_fields: Optional[list[str]] = None,
+    ordering: Optional[list[str]] = None,
+    filters: Optional[dict[str, Any]] = None,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
-    cursor_values: Optional[List[Any]] = None,
-) -> List[ModelType]:
+    scope: Optional[dict[str, Any]] = None,
+    cursor_values: Optional[list[Any]] = None,
+) -> list[ModelType]:
     """Get list of elements from database with pagination support (async).
 
     Args:
@@ -82,16 +82,16 @@ async def get_list_queryset(
     )
 
 
-async def get_element_by_id(
-    model: Type[ModelType],
+async def get_element_by_id(  # noqa: PLR0917 - preserve public positional arguments
+    model: type[ModelType],
     db_session: Callable[[], Any],
     id: Union[int, str],
     orm_adapter: Optional[BaseORMAdapter] = None,
-    response_model: Optional[Type[BaseModel]] = None,
-    select_related: Optional[List[str]] = None,
-    prefetch_related: Optional[List[str]] = None,
+    response_model: Optional[type[BaseModel]] = None,
+    select_related: Optional[list[str]] = None,
+    prefetch_related: Optional[list[str]] = None,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
 ) -> ModelType:
     """Get single element by ID from database (async).
 
@@ -130,13 +130,13 @@ async def get_element_by_id(
 
 
 async def create_element(
-    model: Type[ModelType],
+    model: type[ModelType],
     db_session: Callable[[], Any],
-    data: Dict[str, Any],
+    data: dict[str, Any],
     orm_adapter: Optional[BaseORMAdapter] = None,
     *,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
     **write_options: Any,
 ) -> ModelType:
     """Create new element in database (async).
@@ -166,16 +166,16 @@ async def create_element(
     )
 
 
-async def update_element(
-    model: Type[ModelType],
+async def update_element(  # noqa: PLR0917 - preserve public positional arguments
+    model: type[ModelType],
     db_session: Callable[[], Any],
     id: Union[int, str],
-    data: Dict[str, Any],
+    data: dict[str, Any],
     partial: bool = False,
     orm_adapter: Optional[BaseORMAdapter] = None,
     *,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
     **write_options: Any,
 ) -> ModelType:
     """Update element in database (async).
@@ -210,13 +210,13 @@ async def update_element(
 
 
 async def delete_element(
-    model: Type[ModelType],
+    model: type[ModelType],
     db_session: Callable[[], Any],
     id: Union[int, str],
     orm_adapter: Optional[BaseORMAdapter] = None,
     *,
     soft_delete: Optional[SoftDeleteConfig] = None,
-    scope: Optional[Dict[str, Any]] = None,
+    scope: Optional[dict[str, Any]] = None,
     **write_options: Any,
 ) -> bool:
     """Delete element from database by ID (async).

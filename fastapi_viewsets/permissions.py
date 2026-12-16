@@ -1,16 +1,15 @@
 """Опциональные DRF-подобные permission-классы для viewset'ов."""
 
-from __future__ import annotations
-
+from collections.abc import Sequence
 from copy import deepcopy
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Type
+from typing import Any, ClassVar, Optional
 
 from fastapi import HTTPException, Request
 from pydantic import AliasChoices, BaseModel, create_model, model_validator
 from starlette import status
 
 from fastapi_viewsets.nested import _NestedMixin
-from fastapi_viewsets.permissions_state import get_user_model
+from fastapi_viewsets.permissions_state import get_user_model, set_user_model
 
 
 class BasePermission:
@@ -24,7 +23,7 @@ class BasePermission:
         """Можно ли работать с уже загруженным объектом."""
         return True
 
-    def get_scope(self, request: Request, view: Any) -> Dict[str, Any]:
+    def get_scope(self, request: Request, view: Any) -> dict[str, Any]:
         """Дополнительные equality-фильтры для LIST и get-by-id."""
         return {}
 
@@ -108,7 +107,7 @@ class IsOwner(BasePermission):
         field = self._owner_field(view)
         return _field_value_for_owner(obj, field) == _user_pk(user)
 
-    def get_scope(self, request: Request, view: Any) -> Dict[str, Any]:
+    def get_scope(self, request: Request, view: Any) -> dict[str, Any]:
         user = _current_user(request)
         if user is None or _is_privileged(user):
             return {}
@@ -122,7 +121,7 @@ class IsOwner(BasePermission):
 class _PermissionsMixin(_NestedMixin):
     """Интеграция permission_classes в CRUD и scope."""
 
-    permission_classes: ClassVar[Sequence[Type[BasePermission]]] = ()
+    permission_classes: ClassVar[Sequence[type[BasePermission]]] = ()
     owner_field: Optional[str] = None
 
     def _configure_permissions(self) -> None:
@@ -131,7 +130,7 @@ class _PermissionsMixin(_NestedMixin):
         if field_override is None:
             field_override = getattr(type(self), "owner_field", None)
 
-        self._permissions: List[BasePermission] = []
+        self._permissions: list[BasePermission] = []
         for entry in classes:
             if isinstance(entry, type) and issubclass(entry, BasePermission):
                 self._permissions.append(entry())
@@ -141,7 +140,7 @@ class _PermissionsMixin(_NestedMixin):
                 self._permissions.append(entry())
         self._resolved_owner_field: Optional[str] = None
         self._owner_aliases: tuple[str, ...] = ()
-        self._permission_models: Dict[type[BaseModel], type[BaseModel]] = {}
+        self._permission_models: dict[type[BaseModel], type[BaseModel]] = {}
 
         if not self._permissions:
             return
@@ -208,15 +207,15 @@ class _PermissionsMixin(_NestedMixin):
             if not permission.has_object_permission(request, self, action, obj):
                 self._deny()
 
-    def _permission_scope(self, request: Optional[Request]) -> Dict[str, Any]:
+    def _permission_scope(self, request: Optional[Request]) -> dict[str, Any]:
         if not self._permissions or request is None:
             return {}
-        scope: Dict[str, Any] = {}
+        scope: dict[str, Any] = {}
         for permission in self._permissions:
             scope.update(permission.get_scope(request, self) or {})
         return scope
 
-    def _orm_options(self, request: Optional[Request] = None) -> Dict[str, Any]:
+    def _orm_options(self, request: Optional[Request] = None) -> dict[str, Any]:
         options = super()._orm_options()
         permission_scope = self._permission_scope(request)
         if permission_scope:
@@ -224,7 +223,7 @@ class _PermissionsMixin(_NestedMixin):
             options["scope"] = {**permission_scope, **existing}
         return options
 
-    def _create_options(self, request: Optional[Request]) -> Dict[str, Any]:
+    def _create_options(self, request: Optional[Request]) -> dict[str, Any]:
         options = self._orm_options(request)
         if self._resolved_owner_field and request is not None:
             user = _current_user(request)
@@ -288,7 +287,6 @@ class _PermissionsMixin(_NestedMixin):
 
 def init_permissions(*, user_model: type) -> None:
     """Глобально задаёт модель пользователя для auto-detect owner_field."""
-    from fastapi_viewsets.permissions_state import set_user_model
 
     set_user_model(user_model)
 

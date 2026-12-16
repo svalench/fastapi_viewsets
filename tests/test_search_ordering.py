@@ -20,7 +20,7 @@ from typing import Optional
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from fastapi_viewsets import AsyncBaseViewset, BaseViewset
+from fastapi_viewsets import AsyncBaseViewset, BaseViewset, adapter_lifespan
 from fastapi_viewsets.filtering import (
     coerce_value,
     get_list_config,
@@ -308,9 +308,10 @@ class TestAsyncViewsetList:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        app = FastAPI()
+        app = FastAPI(lifespan=adapter_lifespan(adapter))
         app.include_router(vs)
-        return TestClient(app)
+        with TestClient(app) as client:
+            yield client
 
     def test_async_search(self, client):
         data = client.get("/fusers", params={"search": "carol"}).json()
@@ -344,7 +345,6 @@ class TestTortoiseSearchOrdering:
         adapter = TortoiseAdapter(
             database_url="sqlite://:memory:",
             models=["tests.tortoise_models"],
-            app_label="test",
         )
         from tortoise import Tortoise
 
@@ -391,7 +391,7 @@ class TestTortoiseSearchOrdering:
 
 
 class TestPeeweeSearchOrdering:
-    def test_peewee_search_ordering_filters(self):
+    def test_peewee_search_ordering_filters(self, request):
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
 
@@ -408,6 +408,7 @@ class TestPeeweeSearchOrdering:
             age = IntegerField(null=True)
 
         PUser._meta.database = adapter.database
+        request.addfinalizer(adapter.close)
         PUser.create_table()
         try:
             PUser.create(username="Alpha", status="active", age=30)

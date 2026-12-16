@@ -6,12 +6,12 @@ strategy (``select_related`` / ``prefetch_related``) without
 duplicating configuration.
 """
 
-from typing import List, Optional, Type
+from typing import Optional
 
 from pydantic import BaseModel
 
 
-def get_select_related(response_model: Optional[Type[BaseModel]]) -> List[str]:
+def get_select_related(response_model: Optional[type[BaseModel]]) -> list[str]:
     """Read ``select_related`` from a Pydantic schema's ``RelatedConfig``.
 
     Args:
@@ -28,7 +28,7 @@ def get_select_related(response_model: Optional[Type[BaseModel]]) -> List[str]:
     return list(getattr(cfg, "select_related", []))
 
 
-def get_prefetch_related(response_model: Optional[Type[BaseModel]]) -> List[str]:
+def get_prefetch_related(response_model: Optional[type[BaseModel]]) -> list[str]:
     """Read ``prefetch_related`` from a Pydantic schema's ``RelatedConfig``.
 
     Args:

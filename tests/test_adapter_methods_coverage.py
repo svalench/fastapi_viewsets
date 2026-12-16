@@ -191,7 +191,6 @@ class TestTortoiseAdapterMethods:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
 
             # Initialize and create the table
@@ -230,7 +229,6 @@ class TestTortoiseAdapterMethods:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
 
             await adapter._ensure_initialized()
@@ -262,7 +260,6 @@ class TestTortoiseAdapterMethods:
             adapter = TortoiseAdapter(
                 database_url="sqlite://:memory:",
                 models=["tests.tortoise_models"],
-                app_label="test"
             )
 
             from tortoise import Tortoise
@@ -295,7 +292,7 @@ class TestTortoiseAdapterMethods:
 class TestPeeweeAdapterMethods:
     """Tests for Peewee adapter methods to increase coverage."""
     
-    def test_peewee_adapter_create_element_validation(self):
+    def test_peewee_adapter_create_element_validation(self, request):
         """Test Peewee adapter create_element validation."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -309,6 +306,7 @@ class TestPeeweeAdapterMethods:
                 value = IntegerField(null=True)
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Test missing required field
@@ -327,7 +325,7 @@ class TestPeeweeAdapterMethods:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_update_element_put(self):
+    def test_peewee_adapter_update_element_put(self, request):
         """Test Peewee adapter update_element with PUT."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -341,6 +339,7 @@ class TestPeeweeAdapterMethods:
                 value = IntegerField(null=True)
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data
@@ -363,7 +362,7 @@ class TestPeeweeAdapterMethods:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_get_list_queryset_with_offset(self):
+    def test_peewee_adapter_get_list_queryset_with_offset(self, request):
         """Test Peewee adapter get_list_queryset with offset."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -376,6 +375,7 @@ class TestPeeweeAdapterMethods:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data

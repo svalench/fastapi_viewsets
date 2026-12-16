@@ -412,10 +412,11 @@ def test_cross_orm_startup_owner_field_errors(owner_backend, factory):
             model = Bare
         else:
             from tortoise import fields
+            from tests.tortoise_compat import PRIMARY_KEY
             from tortoise.models import Model
 
             class Bare(Model):
-                id = fields.IntField(pk=True)
+                id = fields.IntField(**PRIMARY_KEY)
                 title = fields.CharField(max_length=50)
                 owner_id = fields.IntField()
 

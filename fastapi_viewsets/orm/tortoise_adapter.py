@@ -1,26 +1,28 @@
 """Tortoise ORM adapter implementation."""
 
-from typing import Any, Callable, Dict, List, Optional, Type, Union
+from contextlib import asynccontextmanager
+from typing import Any, Callable, Optional, Union
 
 from fastapi import HTTPException
 from starlette import status
 
 from fastapi_viewsets.filtering import FilterMap, iter_filters
 from fastapi_viewsets.orm.base import BaseORMAdapter
+from fastapi_viewsets.pagination import seek
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
 try:
     from tortoise import Tortoise
     from tortoise.exceptions import DoesNotExist
     from tortoise.exceptions import IntegrityError as TortoiseIntegrityError
+    from tortoise.expressions import Q
+    from tortoise.fields.relational import ForeignKeyFieldInstance
     from tortoise.models import Model
+    from tortoise.transactions import in_transaction
 
     TORTOISE_AVAILABLE = True
 except ImportError:
     TORTOISE_AVAILABLE = False
-
-
-from contextlib import asynccontextmanager
 
 
 @asynccontextmanager
@@ -36,7 +38,7 @@ class TortoiseAdapter(BaseORMAdapter):
     supports_write_context = True
 
     def __init__(
-        self, database_url: str, models: Optional[List[str]] = None, app_label: str = "models"
+        self, database_url: str, models: Optional[list[str]] = None, app_label: str = "models"
     ):
         """Initialize Tortoise adapter.
 
@@ -107,29 +109,29 @@ class TortoiseAdapter(BaseORMAdapter):
         """
         return Tortoise.get_connection("default")
 
-    def get_base(self) -> Type:
+    def get_base(self) -> type:
         """Get Tortoise ORM base model class."""
         if not TORTOISE_AVAILABLE:
             raise ImportError("Tortoise ORM is not installed")
         return Model
 
-    async def get_list_queryset_async(
+    async def get_list_queryset_async(  # noqa: PLR0917 - preserve public positional arguments
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         search: Optional[str] = None,
-        search_fields: Optional[List[str]] = None,
-        ordering: Optional[List[str]] = None,
+        search_fields: Optional[list[str]] = None,
+        ordering: Optional[list[str]] = None,
         filters: Optional[FilterMap] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
-        cursor_values: Optional[List[Any]] = None,
-    ) -> List[Any]:
+        scope: Optional[dict[str, Any]] = None,
+        cursor_values: Optional[list[Any]] = None,
+    ) -> list[Any]:
         """Get list of elements from database with pagination support (asynchronous)."""
         await self._ensure_initialized()
 
@@ -147,10 +149,6 @@ class TortoiseAdapter(BaseORMAdapter):
         if prefetch_related:
             queryset = queryset.prefetch_related(*prefetch_related)
         if search and search_fields:
-            try:
-                from tortoise.expressions import Q  # tortoise-orm >= 0.24
-            except ImportError:  # pragma: no cover - older releases
-                from tortoise.query_utils import Q  # type: ignore
             conditions = [
                 Q(**{f"{field_name}__icontains": search.strip()}) for field_name in search_fields
             ]
@@ -166,9 +164,6 @@ class TortoiseAdapter(BaseORMAdapter):
         if ordering:
             queryset = queryset.order_by(*ordering)
         if cursor_values:
-            from tortoise.expressions import Q
-
-            from fastapi_viewsets.pagination import seek
 
             def predicate(field, op, value):
                 return Q(**{field if op == "eq" else f"{field}__{op}": value})
@@ -183,26 +178,26 @@ class TortoiseAdapter(BaseORMAdapter):
 
     def get_list_queryset(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
         *args,
         **kwargs,
-    ) -> List[Any]:
+    ) -> list[Any]:
         """Get list of elements (synchronous) - not supported by Tortoise."""
         raise NotImplementedError("Tortoise ORM is async-only")
 
     async def get_element_by_id_async(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        select_related: Optional[List[str]] = None,
-        prefetch_related: Optional[List[str]] = None,
+        select_related: Optional[list[str]] = None,
+        prefetch_related: Optional[list[str]] = None,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
     ) -> Any:
         """Get single element by ID from database (asynchronous)."""
         await self._ensure_initialized()
@@ -221,25 +216,25 @@ class TortoiseAdapter(BaseORMAdapter):
             if instance is None:
                 raise HTTPException(status_code=404, detail="Element not found")
             return instance
-        except DoesNotExist:
+        except DoesNotExist as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
-            )
+            ) from exc
 
     def get_element_by_id(
-        self, model: Type[Any], db_session: Callable[[], Any], id: Union[int, str], *args, **kwargs
+        self, model: type[Any], db_session: Callable[[], Any], id: Union[int, str], *args, **kwargs
     ) -> Any:
         """Get single element by ID (synchronous) - not supported by Tortoise."""
         raise NotImplementedError("Tortoise ORM is async-only")
 
     async def create_element_async(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         relations=None,
     ) -> Any:
         """Create new element in database (asynchronous)."""
@@ -282,41 +277,39 @@ class TortoiseAdapter(BaseORMAdapter):
             return await self._hydrate(model, instance, relations)
         except HTTPException:
             raise
-        except TortoiseIntegrityError:
+        except TortoiseIntegrityError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Integrity error: a database constraint was violated",
-            )
-        except Exception:
+            ) from exc
+        except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Error creating element"
-            )
+            ) from exc
 
     def create_element(
-        self, model: Type[Any], db_session: Callable[[], Any], data: Dict[str, Any]
+        self, model: type[Any], db_session: Callable[[], Any], data: dict[str, Any]
     ) -> Any:
         """Create new element (synchronous) - not supported by Tortoise."""
         raise NotImplementedError("Tortoise ORM is async-only")
 
     async def update_element_async(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> Any:
         """Update element in database (asynchronous)."""
         await self._ensure_initialized()
-        from tortoise.transactions import in_transaction
 
         async with in_transaction() if before_write else _without_transaction():
-
             try:
                 if soft_delete is not None or scope is not None:
                     query = model.filter(**(scope or {}))
@@ -328,10 +321,10 @@ class TortoiseAdapter(BaseORMAdapter):
                     instance = await query.get(id=id)
                 else:
                     instance = await model.get(id=id)
-            except DoesNotExist:
+            except DoesNotExist as exc:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
-                )
+                ) from exc
 
             if before_write is not None:
                 data = await before_write(await self._hydrate(model, instance, relations))
@@ -369,10 +362,10 @@ class TortoiseAdapter(BaseORMAdapter):
 
     def update_element(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
-        data: Dict[str, Any],
+        data: dict[str, Any],
         partial: bool = False,
     ) -> Any:
         """Update element (synchronous) - not supported by Tortoise."""
@@ -380,18 +373,17 @@ class TortoiseAdapter(BaseORMAdapter):
 
     async def delete_element_async(
         self,
-        model: Type[Any],
+        model: type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
-        scope: Optional[Dict[str, Any]] = None,
+        scope: Optional[dict[str, Any]] = None,
         before_write=None,
         relations=None,
     ) -> bool:
         """Delete element from database by ID (asynchronous)."""
         await self._ensure_initialized()
-        from tortoise.transactions import in_transaction
 
         async with in_transaction() if before_write else _without_transaction():
             if before_write is not None:
@@ -418,22 +410,22 @@ class TortoiseAdapter(BaseORMAdapter):
                     instance = await model.get(id=id)
                 await instance.delete()
                 return True
-            except DoesNotExist:
+            except DoesNotExist as exc:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
-                )
-            except Exception:
+                ) from exc
+            except Exception as exc:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST, detail="Error deleting element"
-                )
+                ) from exc
 
     def delete_element(
-        self, model: Type[Any], db_session: Callable[[], Any], id: Union[int, str]
+        self, model: type[Any], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element (synchronous) - not supported by Tortoise."""
         raise NotImplementedError("Tortoise ORM is async-only")
 
-    def get_model_columns(self, model: Type[Any]) -> Dict[str, Any]:
+    def get_model_columns(self, model: type[Any]) -> dict[str, Any]:
         """Get model column information."""
         columns = {}
         for field_name, field in model._meta.fields_map.items():
@@ -477,8 +469,6 @@ class TortoiseAdapter(BaseORMAdapter):
         return await self._change_deleted_state(model, id, soft_delete, restore=True, scope=scope)
 
     def get_nested_field(self, model, field):
-        from tortoise.fields.relational import ForeignKeyFieldInstance
-
         for name, info in model._meta.fields_map.items():
             if isinstance(info, ForeignKeyFieldInstance):
                 canonical = f"{name}_id"
@@ -490,8 +480,6 @@ class TortoiseAdapter(BaseORMAdapter):
         return super().get_nested_field(model, field)
 
     def discover_user_foreign_keys(self, model, user_model):
-        from tortoise.fields.relational import ForeignKeyFieldInstance
-
         user_labels = {
             user_model.__name__,
             f"{user_model.__module__}.{user_model.__name__}",
@@ -507,8 +495,6 @@ class TortoiseAdapter(BaseORMAdapter):
         return matches
 
     def validate_nested_parent(self, model, field, parent_model):
-        from tortoise.fields.relational import ForeignKeyFieldInstance
-
         for name, info in model._meta.fields_map.items():
             if isinstance(info, ForeignKeyFieldInstance) and field == f"{name}_id":
                 related = info.related_model
