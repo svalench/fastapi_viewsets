@@ -24,7 +24,7 @@
 
 **Consider alternatives if you:**
 
-- Need filtering beyond whitelisted exact/comparison operators (date ranges, null checks are on the [roadmap](#roadmap))
+- Need filtering beyond whitelisted exact/comparison operators (combine lower and upper bounds for date ranges)
 - Use an ORM without an adapter (e.g. SQLModel, Beanie) — though you can write a custom `BaseORMAdapter`
 - Need a full permissions framework with role-based access control
 
@@ -63,5 +63,7 @@ Each adapter implements the same `BaseORMAdapter` interface, so viewset code sta
 | Server-side `search` on LIST | v1.5.0 | Released |
 | Declarative ordering on LIST | v1.5.0 | Released |
 | Advanced filters (`__gt`, `__lt`, `__in`, ...) via query params | v1.5.0 | Released |
-| Transaction helpers (`begin` / `atomic`) across adapters | future | Planned |
+| Separate schemas, actions and hooks | v2.0.0 | Released |
+| Typed ranges and cursor pagination | v2.0.0 | Released |
+| External SQLAlchemy transactions | v2.0.0 | Released |
 | Date-range filters (`__range`) and null checks (`__isnull`) | future | Planned |

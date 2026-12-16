@@ -75,8 +75,8 @@ parameter, and supports operator suffixes:
 
 * Fields not listed in `filters` are ignored — arbitrary fields never
   reach the ORM.
-* Values are automatically coerced to `int` / `float` / `bool` when
-  they parse.
+* Each filter uses its field type in the list schema. Invalid typed input returns HTTP 422. Fields absent from the schema retain automatic numeric and boolean coercion.
+* Conditions on the same field combine with AND. Both `?price__gte=10&price__lte=20` and the reverse order select the inclusive interval from 10 to 20.
 * Everything composes: `?search=pro&status=active&ordering=-price&limit=5`.
 
 All built-in adapters (SQLAlchemy sync/async, Tortoise ORM, Peewee)
@@ -85,6 +85,22 @@ implement search, ordering and filters. The utility layer
 `fastapi_viewsets.async_utils.get_list_queryset`) also accepts
 `search`, `search_fields`, `ordering` and `filters` keyword arguments
 for programmatic use.
+
+## Cursor pagination
+
+Choose a stable ordering of non-null fields present in the list schema. The router appends `id` as a tie-breaker when needed. Add an index covering the ordering on large tables.
+
+```python
+class ListConfig:
+    pagination = "cursor"
+    ordering = ["-created_at", "-id"]
+    page_size = 50
+    max_page_size = 200
+```
+
+The first request is `GET /items?limit=50`. Each response contains `items` and `next_cursor`. Pass the returned string in `?cursor=...` with the same filters and order. Stop when `next_cursor` is null. The cursor encodes ordering fields and their values, so choose fields suitable for disclosure to clients. The server reapplies request scope on each page. Avoid changing sort keys during traversal.
+
+Offset and a zero limit are invalid in cursor mode. Invalid cursor values or incompatible orderings return 422. See the [product example](declarative.md) for a complete application.
 
 ### Backward compatibility
 

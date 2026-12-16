@@ -21,14 +21,10 @@ from __future__ import annotations
 import os
 from typing import Any, Optional
 
-from dotenv import load_dotenv
-
 from fastapi_viewsets._compat import to_async_database_url
 from fastapi_viewsets.constants import BASE_DIR
 from fastapi_viewsets.orm.base import BaseORMAdapter
 from fastapi_viewsets.orm.factory import ORMFactory
-
-load_dotenv(f"{BASE_DIR}.env")
 
 # ORM type selected by configuration.
 ORM_TYPE: str = os.getenv("ORM_TYPE", "sqlalchemy").lower()
@@ -83,8 +79,7 @@ def _build_sqla_globals() -> dict:
             async_sessionmaker,
             create_async_engine,
         )
-        from sqlalchemy.ext.declarative import declarative_base
-        from sqlalchemy.orm import scoped_session, sessionmaker
+        from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
     except ImportError:  # pragma: no cover - exercised by the fallback
         for name in _SQLA_LAZY_NAMES:
             if name in {"get_session", "get_async_session"}:
@@ -92,9 +87,7 @@ def _build_sqla_globals() -> dict:
             _sqla_cache[name] = None
 
         def _missing_session(*_args, **_kwargs):
-            raise ImportError(
-                "SQLAlchemy is not installed. Use get_orm_adapter() instead."
-            )
+            raise ImportError("SQLAlchemy is not installed. Use get_orm_adapter() instead.")
 
         _sqla_cache["get_session"] = _missing_session
         _sqla_cache["get_async_session"] = _missing_session
@@ -114,9 +107,8 @@ def _build_sqla_globals() -> dict:
         """
         return SessionLocal()
 
-    async_database_url = (
-        os.getenv("SQLALCHEMY_ASYNC_DATABASE_URL")
-        or to_async_database_url(SQLALCHEMY_DATABASE_URL)
+    async_database_url = os.getenv("SQLALCHEMY_ASYNC_DATABASE_URL") or to_async_database_url(
+        SQLALCHEMY_DATABASE_URL
     )
 
     async_engine: Optional[Any] = None

@@ -9,3 +9,8 @@ __pycache__/
 .coverage*
 coverage.xml
 htmlcov/
+
+.idea/
+*.db
+.mypy_cache/
+.ruff_cache/

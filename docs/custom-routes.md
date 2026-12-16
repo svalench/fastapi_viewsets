@@ -1,5 +1,7 @@
 # Custom Routes & Permissions
 
+For a route that shares your viewset’s authentication, parent lookup and object checks, see [custom actions](declarative.md#register-custom-actions). The examples below show how to manage fully independent routes.
+
 ## Adding custom routes
 
 There is no `get_queryset` hook; scope queries by subclassing `BaseViewset` and overriding `list()`, `get_element()`, or related handlers. The class subclasses `APIRouter`, so you can attach extra endpoints with `add_api_route` **before** calling `register()` if the paths must take priority over `/{id}`:

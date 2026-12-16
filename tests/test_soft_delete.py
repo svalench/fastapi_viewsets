@@ -1,7 +1,7 @@
 """Exercise deletion policies through HTTP and real databases for every ORM."""
 
 import sqlite3
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from datetime import datetime
 from typing import Optional
 
@@ -145,7 +145,7 @@ def create(client, name="apple", **extra):
 
 
 def stored_row(path, id):
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.row_factory = sqlite3.Row
         row = connection.execute("SELECT * FROM soft_delete_items WHERE id = ?", (id,)).fetchone()
         return dict(row) if row is not None else None
@@ -240,7 +240,7 @@ def test_restore_inherits_delete_auth_and_openapi(stack):
 def test_restore_conflict_rolls_back_without_leaking_database_details(stack):
     client, policy, path = stack
     predicate = "is_deleted = 0" if policy.mode == "boolean" else "deleted_at IS NULL"
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(
             f"CREATE UNIQUE INDEX active_name ON soft_delete_items(name) WHERE {predicate}"
         )

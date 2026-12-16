@@ -154,7 +154,7 @@ class TestSQLAlchemyAdapterExceptions:
         # Mock update to raise SQLAlchemyError
         with patch.object(adapter, 'get_session') as mock_get_session:
             mock_session = MagicMock()
-            mock_session.query.return_value.filter.return_value.update.side_effect = SQLAlchemyError("DB error")
+            mock_session.execute.side_effect = SQLAlchemyError("DB error")
             mock_get_session.return_value = mock_session
             
             from fastapi import HTTPException
@@ -248,6 +248,7 @@ class TestSQLAlchemyAdapterExceptions:
             # Mock to raise SQLAlchemyError
             with patch.object(adapter, 'get_async_session') as mock_get:
                 mock_session = AsyncMock()
+                mock_session.add = MagicMock()
                 mock_session.commit = AsyncMock(side_effect=SQLAlchemyError("DB error"))
                 mock_get.return_value = mock_session
                 

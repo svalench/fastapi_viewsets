@@ -35,11 +35,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from dataclasses import field as dc_field
-from typing import Any, Dict, List, Mapping, Optional, Tuple, Type
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Type, Union
 
 from fastapi import HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from starlette import status
+
+Condition = tuple[str, Any]
+FilterMap = dict[str, Union[Condition, list[Condition]]]
 
 # Operators accepted after a field name in query params: ?age__gte=18
 FILTER_OPS = ("ne", "gt", "gte", "lt", "lte", "contains", "in")
@@ -53,6 +56,9 @@ class ListConfig:
     ordering_fields: List[str] = dc_field(default_factory=list)
     ordering: List[str] = dc_field(default_factory=list)
     filters: List[str] = dc_field(default_factory=list)
+    pagination: str = "offset"
+    page_size: int = 10
+    max_page_size: int = 10000
 
 
 def get_list_config(response_model: Optional[Type[BaseModel]]) -> ListConfig:
@@ -76,6 +82,9 @@ def get_list_config(response_model: Optional[Type[BaseModel]]) -> ListConfig:
         ordering_fields=list(getattr(cfg, "ordering_fields", []) or []),
         ordering=list(getattr(cfg, "ordering", []) or []),
         filters=list(getattr(cfg, "filters", []) or []),
+        pagination=getattr(cfg, "pagination", "offset"),
+        page_size=getattr(cfg, "page_size", 10),
+        max_page_size=getattr(cfg, "max_page_size", 10000),
     )
 
 
@@ -116,7 +125,7 @@ def parse_ordering_param(
     Args:
         ordering: Raw ``?ordering=`` value, e.g. ``"-name,created_at"``.
         ordering_fields: Whitelist of fields that may be used. When
-            empty/None the whitelist is not enforced.
+            empty/None, the query parameter is ignored.
         default: Declarative default ordering used when ``ordering`` is
             empty or None.
 
@@ -139,59 +148,69 @@ def parse_ordering_param(
 
     tokens = [token.strip() for token in ordering.split(",") if token.strip()]
     for token in tokens:
-        field_name = token.lstrip("-").strip()
+        field_name = token.removeprefix("-")
         if allowed and field_name not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=(
-                    f"Invalid ordering field: '{field_name}'. "
-                    f"Allowed fields: {sorted(allowed)}"
+                    f"Invalid ordering field: '{field_name}'. " f"Allowed fields: {sorted(allowed)}"
                 ),
             )
     return tokens or (list(default) if default else None)
 
 
+def field_adapters(schema, names):
+    fields = getattr(schema, "model_fields", {})
+    return {key: TypeAdapter(fields[key].annotation) for key in names if key in fields}
+
+
 def parse_filters(
     query_params: Mapping[str, Any],
     allowed_fields: Optional[List[str]] = None,
-) -> Dict[str, Tuple[str, Any]]:
-    """Extract filter constraints from request query parameters.
-
-    Only fields listed in ``allowed_fields`` are extracted; everything
-    else (including ``limit``, ``offset``, ``search`` and ``ordering``)
-    is ignored.
-
-    Args:
-        query_params: Query parameters mapping (e.g.
-            ``request.query_params``).
-        allowed_fields: Whitelist of filterable field names.
-
-    Returns:
-        Mapping ``field -> (operator, value)`` where operator is one of
-        ``"eq"``, ``"ne"``, ``"gt"``, ``"gte"``, ``"lt"``, ``"lte"``,
-        ``"contains"``, ``"in"``. For ``"in"`` the value is a list.
-    """
-    allowed = set(allowed_fields or [])
+    adapters: Optional[Dict[str, TypeAdapter]] = None,
+) -> FilterMap:
+    """Keep the original single-condition tuple and group ranges by field."""
+    allowed = set(allowed_fields or ())
+    result: FilterMap = {}
     if not allowed:
-        return {}
-
-    filters: Dict[str, Tuple[str, Any]] = {}
-    for key, raw in query_params.items():
-        if key in ("limit", "offset", "search", "ordering", "token"):
+        return result
+    entries = getattr(query_params, "multi_items", query_params.items)
+    for key, raw in entries():
+        if key in ("limit", "offset", "search", "ordering", "token", "cursor"):
             continue
+        name, op = key, "eq"
         if key not in allowed:
-            # Maybe an operator suffix: field__op
-            if "__" in key:
-                base, op = key.rsplit("__", 1)
-                if base in allowed and op in FILTER_OPS:
-                    value: Any = (
-                        [coerce_value(part) for part in str(raw).split(",")]
-                        if op == "in"
-                        else coerce_value(raw)
-                    )
-                    filters[base] = (op, value)
+            name, _, op = key.rpartition("__")
+            if name not in allowed or op not in FILTER_OPS:
+                continue
+        if raw is None or raw == "":
             continue
-        if raw is None or str(raw) == "":
-            continue
-        filters[key] = ("eq", coerce_value(raw))
-    return filters
+        adapter = (adapters or {}).get(name)
+        convert = adapter.validate_python if adapter is not None else coerce_value
+        try:
+            if op == "in":
+                value = [convert(v.strip()) for v in str(raw).split(",")]
+            elif raw == "null" and adapter and op in ("eq", "ne"):
+                try:
+                    value = convert(raw)
+                except ValidationError:
+                    value = adapter.validate_python(None)
+            else:
+                value = convert(raw)
+        except (ValidationError, ValueError, TypeError) as exc:
+            raise HTTPException(422, detail=f"Invalid value for filter {key}") from exc
+        previous = result.get(name)
+        if previous is None:
+            result[name] = (op, value)
+        elif isinstance(previous, list):
+            previous.append((op, value))
+        else:
+            result[name] = [previous, (op, value)]
+    return result
+
+
+def iter_filters(filters: FilterMap) -> Iterator[tuple[str, Condition]]:
+    """Yield every condition, including both bounds on the same column."""
+    for name, clauses in filters.items():
+        for op, value in clauses if isinstance(clauses, list) else [clauses]:
+            yield name, (op, value)

@@ -18,6 +18,10 @@ BaseViewset(
     model: Optional[Type[ModelType]] = None,
     db_session: Optional[Callable[[], Any]] = None,
     response_model: Optional[Type[BaseModel]] = None,
+    create_model: Optional[Type[BaseModel]] = None,
+    update_model: Optional[Type[BaseModel]] = None,
+    patch_model: Optional[Type[BaseModel]] = None,
+    list_model: Optional[Type[BaseModel]] = None,
     orm_adapter: Optional[BaseORMAdapter] = None,
     soft_delete: Optional[SoftDeleteConfig] = None,
     nested: Optional[NestedConfig] = None,
@@ -31,7 +35,11 @@ BaseViewset(
 | `endpoint` | `Optional[str]` | `None` | Base endpoint path, e.g. `"/user"` |
 | `model` | `Optional[Type]` | `None` | ORM model class |
 | `db_session` | `Optional[Callable]` | `None` | Database session factory function |
-| `response_model` | `Optional[Type[BaseModel]]` | `None` | Pydantic schema for request/response bodies |
+| `response_model` | `Optional[Type[BaseModel]]` | `None` | Response schema and input fallback |
+| `create_model` | Pydantic class | `response_model` | POST request body |
+| `update_model` | Pydantic class | `response_model` | PUT body and source for generated PATCH |
+| `patch_model` | Pydantic class | partial update schema | Explicit PATCH body |
+| `list_model` | Pydantic class | `response_model` | Individual LIST items |
 | `orm_adapter` | `Optional[BaseORMAdapter]` | `None` | ORM adapter; resolved from config when omitted |
 | `soft_delete` | `Optional[SoftDeleteConfig]` | `None` | Opt-in boolean/timestamp deletion policy; see [Soft Delete & Restore](soft-delete.md) |
 | `nested` | `Optional[NestedConfig]` | `None` | Parent lookup and scoped child CRUD; see [Nested Resources](nested-resources.md) |
@@ -69,19 +77,13 @@ def list(
     limit: Optional[int] = 10,
     offset: Optional[int] = 0,
     search: Optional[str] = None,
+    ordering: Optional[str] = None,
+    request: Request = None,
     token: str = Depends(_noop_dependency),
 ) -> List[ResponseModelType]
 ```
 
-List items with `limit`/`offset` pagination. Returns a list of `response_model` instances.
-
-!!! warning "`search` parameter is reserved"
-
-    The `search` parameter is accepted by `list()` and appears in the
-    OpenAPI schema, but ORM adapters currently ignore it. Server-side
-    search is planned for v1.4. Until then, override `list()` in a
-    subclass to implement filtering — see
-    [Pagination & Filtering](pagination-filtering.md).
+The default list returns an array with limit and offset. Cursor mode returns a page. Configure search, ordering, page sizes and typed filters in [Pagination & Filtering](pagination-filtering.md).
 
 #### `get_element()`
 
@@ -201,14 +203,22 @@ ALLOWED_METHODS = ["LIST", "POST", "GET", "PUT", "PATCH", "DELETE"]
 
 | Logical method | HTTP method | Path | Handler | Response |
 | --- | --- | --- | --- | --- |
-| `LIST` | `GET` | `/` | `list` | `List[response_model]` |
+| `LIST` | `GET` | `/` | `list` | `List[list_model] or cursor page` |
 | `GET` | `GET` | `/{id}` | `get_element` | `response_model` |
 | `POST` | `POST` | `/` | `create_element` | `response_model` |
 | `PUT` | `PUT` | `/{id}` | `update_element` (`partial=False`) | `response_model` |
 | `PATCH` | `PATCH` | `/{id}` | `update_element` (`partial=True`) | `response_model` |
-| `DELETE` | `DELETE` | `/{id}` | `delete_element` | `None` (raw dict) |
+| `DELETE` | `DELETE` | `/{id}` | `delete_element` | `OperationStatus` |
+| `RESTORE` | `POST` | `/{id}/restore` | `restore_element` | `OperationStatus` |
 
 ---
+
+## Routing and lifecycle
+
+* `ViewSetRouter.register(viewset, *, methods=None, auth_dependency=None, oauth_protect=None, protected_methods=None, **options)` accepts a viewset class or instance and returns the registered instance. Constructor options apply to classes.
+* `@action(detail=..., methods=["GET"], path=None, **options)` exposes a custom operation. See [actions and hooks](declarative.md#register-custom-actions).
+* `adapter_lifespan(adapter)` returns a FastAPI lifespan context manager.
+* `transaction_sessions(connection)` returns a factory for a caller-owned SQLAlchemy transaction. See [database lifecycle](performance.md).
 
 ## `ORMFactory`
 

@@ -96,3 +96,26 @@ def test_quickstart(filename, heading, tmp_path):
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_declarative_product_api(tmp_path):
+    """Run the actual guide against the installed package."""
+    source = (ROOT / "docs/declarative.md").read_text(encoding="utf-8")
+    snippet = re.search(r"^```python\n(.*?)^```", source, flags=re.M | re.S)
+    assert snippet is not None
+    checks = """
+from fastapi.testclient import TestClient
+with TestClient(app) as c:
+    assert c.get("/products/currency").json()["currency"] == "EUR"
+    saved = c.post("/products", json={"name":"Tea", "price":450})
+    assert saved.status_code == 200, saved.text
+    assert c.get("/products").json() == {"items":[{"id":1, "name":"Tea"}], "next_cursor":None}
+    assert c.get("/products/1/quote").json() == {"id":1, "cents":450}
+    assert c.patch("/products/1", json={"price":425}).json()["price"] == 425
+    assert c.get("/openapi.json").status_code == 200
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", snippet.group(1) + checks],
+        cwd=tmp_path, capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
