@@ -1,5 +1,6 @@
 """Asynchronous CRUD viewset for SQLAlchemy 2.x and Tortoise ORM."""
 
+import builtins
 from inspect import isawaitable
 from typing import Any, Optional, TypeVar, Union
 
@@ -61,7 +62,7 @@ class AsyncBaseViewset(View[ModelType, ResponseModelType]):
         ordering: Optional[str] = None,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Union[list[ModelType], dict[str, Any]]:
+    ) -> Union[builtins.list[ModelType], dict[str, Any]]:
         """List items with pagination, search, ordering and filters (async).
 
         Query parameters (behaviour is driven by the response schema's

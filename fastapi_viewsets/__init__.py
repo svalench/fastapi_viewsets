@@ -5,6 +5,7 @@ Exposes :class:`BaseViewset` (synchronous) and :class:`AsyncBaseViewset`
 on top of FastAPI's ``APIRouter``.
 """
 
+import builtins
 from typing import Any, Optional, TypeVar, Union
 
 from fastapi import Body, Depends, HTTPException, Query, Request
@@ -80,7 +81,7 @@ class BaseViewset(View[ModelType, ResponseModelType]):
         ordering: Optional[str] = None,
         request: Request = None,  # type: ignore[assignment]  # FastAPI injects Request
         token: str = Depends(_noop_dependency),
-    ) -> Union[list[ModelType], dict[str, Any]]:
+    ) -> Union[builtins.list[ModelType], dict[str, Any]]:
         """List items with pagination, search, ordering and filters.
 
         Query parameters (behaviour is driven by the response schema's
