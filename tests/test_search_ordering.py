@@ -20,7 +20,7 @@ from typing import Optional
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from fastapi_viewsets import AsyncBaseViewset, BaseViewset
+from fastapi_viewsets import AsyncBaseViewset, BaseViewset, adapter_lifespan
 from fastapi_viewsets.filtering import (
     coerce_value,
     get_list_config,
@@ -308,9 +308,10 @@ class TestAsyncViewsetList:
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        app = FastAPI()
+        app = FastAPI(lifespan=adapter_lifespan(adapter))
         app.include_router(vs)
-        return TestClient(app)
+        with TestClient(app) as client:
+            yield client
 
     def test_async_search(self, client):
         data = client.get("/fusers", params={"search": "carol"}).json()

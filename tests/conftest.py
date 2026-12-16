@@ -103,31 +103,18 @@ def db_session_factory(test_engine) -> Callable[[], Session]:
 
 
 @pytest.fixture(scope="function")
-def test_async_engine():
-    """Create test async database engine."""
+async def test_async_engine():
+    """Set up and close the pool on the pytest-managed event loop."""
+    engine = create_async_engine(TEST_ASYNC_DATABASE_URL, echo=False)
     try:
-        engine = create_async_engine(
-            TEST_ASYNC_DATABASE_URL,
-            echo=False
-        )
-        # Create tables
-        import asyncio
-        async def setup():
-            async with engine.begin() as conn:
-                await conn.run_sync(TestBase.metadata.drop_all)
-                await conn.run_sync(TestBase.metadata.create_all)
-        asyncio.run(setup())
-        
+        async with engine.begin() as conn:
+            await conn.run_sync(TestBase.metadata.drop_all)
+            await conn.run_sync(TestBase.metadata.create_all)
         yield engine
-        
-        # Clean up
-        async def cleanup():
-            async with engine.begin() as conn:
-                await conn.run_sync(TestBase.metadata.drop_all)
-            await engine.dispose()
-        asyncio.run(cleanup())
-    except Exception:
-        pytest.skip("Async database driver not available")
+        async with engine.begin() as conn:
+            await conn.run_sync(TestBase.metadata.drop_all)
+    finally:
+        await engine.dispose()
 
 
 @pytest.fixture(scope="function")
