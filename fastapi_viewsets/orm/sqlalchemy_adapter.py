@@ -48,9 +48,9 @@ class SQLAlchemyAdapter(BaseORMAdapter):
     def _loaded(model, statement, relations):
         if relations:
             joins, collections = relations
-            for key in joins:
+            for key in joins or ():
                 statement = statement.options(joinedload(getattr(model, key)))
-            for key in collections:
+            for key in collections or ():
                 statement = statement.options(selectinload(getattr(model, key)))
         return statement
 
@@ -271,12 +271,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
             queryset = self._soft_delete_scope(model, db.query(model), soft_delete)
             queryset = self._scope_query(model, queryset, scope)
-            if select_related:
-                for rel_name in select_related:
-                    queryset = queryset.options(joinedload(getattr(model, rel_name)))
-            if prefetch_related:
-                for rel_name in prefetch_related:
-                    queryset = queryset.options(selectinload(getattr(model, rel_name)))
+            queryset = self._loaded(model, queryset, (select_related, prefetch_related))
             queryset = self._apply_list_clauses(
                 model, queryset, search, search_fields, ordering, filters
             )
@@ -317,12 +312,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
 
             stmt = self._soft_delete_scope(model, select(model), soft_delete)
             stmt = self._scope_query(model, stmt, scope)
-            if select_related:
-                for rel_name in select_related:
-                    stmt = stmt.options(joinedload(getattr(model, rel_name)))
-            if prefetch_related:
-                for rel_name in prefetch_related:
-                    stmt = stmt.options(selectinload(getattr(model, rel_name)))
+            stmt = self._loaded(model, stmt, (select_related, prefetch_related))
             stmt = self._apply_list_clauses(model, stmt, search, search_fields, ordering, filters)
             if cursor_values:
                 from fastapi_viewsets.pagination import column_seek
@@ -353,12 +343,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
         try:
             queryset = self._soft_delete_scope(model, db.query(model), soft_delete)
             queryset = self._scope_query(model, queryset, scope)
-            if select_related:
-                for rel_name in select_related:
-                    queryset = queryset.options(joinedload(getattr(model, rel_name)))
-            if prefetch_related:
-                for rel_name in prefetch_related:
-                    queryset = queryset.options(selectinload(getattr(model, rel_name)))
+            queryset = self._loaded(model, queryset, (select_related, prefetch_related))
             result = queryset.filter(getattr(model, "id") == self._pk(model, id)).first()
             if not result:
                 raise HTTPException(
@@ -386,12 +371,7 @@ class SQLAlchemyAdapter(BaseORMAdapter):
                 getattr(model, "id") == self._pk(model, id)
             )
             stmt = self._scope_query(model, stmt, scope)
-            if select_related:
-                for rel_name in select_related:
-                    stmt = stmt.options(joinedload(getattr(model, rel_name)))
-            if prefetch_related:
-                for rel_name in prefetch_related:
-                    stmt = stmt.options(selectinload(getattr(model, rel_name)))
+            stmt = self._loaded(model, stmt, (select_related, prefetch_related))
             result = await db.execute(stmt)
             element = result.unique().scalar_one_or_none()
             if not element:

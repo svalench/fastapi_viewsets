@@ -21,6 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Typing :: Typed",
     "Framework :: FastAPI",
     "Framework :: Pydantic :: 2",
     "Topic :: Software Development :: Libraries",

@@ -46,10 +46,13 @@ nav:
   - Home: index.md
   - Getting Started:
     - Installation: getting-started.md
+    - Upgrade from 1.8: migration.md
+    - Declarative product API: declarative.md
     - Sync Quickstart: quickstart-sync.md
     - Async Quickstart: quickstart-async.md
   - Guides:
     - ORM Adapters: orm-adapters.md
+    - Lifecycle and performance: performance.md
     - Eager Loading: eager-loading.md
     - Soft Delete & Restore: soft-delete.md
     - Nested Resources: nested-resources.md

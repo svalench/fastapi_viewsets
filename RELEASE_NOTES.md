@@ -1,5 +1,20 @@
 # Release Notes
 
+## Version 2.0.0
+
+- Combine multiple conditions per field and validate typed filters, including UUID, Decimal, dates and enums.
+- Respect the configured CRUD allowlist and document the actual request and response models in OpenAPI.
+- Load related objects for write responses. Use scoped SQLAlchemy updates with RETURNING where available and retain ORM delete cascades.
+- Select Peewee relationships in one joined query, preserve nullable references and support back-reference prefetching.
+- Return 404 for missing Tortoise rows. Run the cross-ORM permission scenarios in CI.
+- Add a benchmark, PostgreSQL integration tests, typed-package metadata, transaction helpers and adapter lifespan management.
+
+[Upgrade from 1.8](docs/migration.md)
+
+## Version 1.8.0
+
+- Added action permissions, owner scoping and authentication dependencies. See [1.8.0 notes](RELEASE_1.8.0.md).
+
 ## Version 1.7.0
 
 - Add opt-in `NestedConfig` for parent lookup and scoped child CRUD across all

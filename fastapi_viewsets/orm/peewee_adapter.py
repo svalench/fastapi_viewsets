@@ -1,5 +1,6 @@
 """Peewee ORM adapter implementation."""
 
+from functools import wraps
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Type, Union
 
 from fastapi import HTTPException
@@ -20,6 +21,20 @@ try:
 except ImportError:
     PEEWEE_AVAILABLE = False
     Database = None
+
+
+def _connection(method):
+    """Only close a connection that this worker opened for this operation."""
+
+    @wraps(method)
+    def call(self, model, *args, **kwargs):
+        database = model._meta.database
+        if not database.is_closed() or database.database == ":memory:":
+            return method(self, model, *args, **kwargs)
+        with database.connection_context():
+            return method(self, model, *args, **kwargs)
+
+    return call
 
 
 class PeeweeAdapter(BaseORMAdapter):
@@ -139,6 +154,7 @@ class PeeweeAdapter(BaseORMAdapter):
         children = [getattr(model, name).rel_model.select() for name in relations]
         return prefetch(query, *children)
 
+    @_connection
     def get_list_queryset(
         self,
         model: Type[Any],
@@ -230,6 +246,7 @@ class PeeweeAdapter(BaseORMAdapter):
         """Get list of elements (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
 
+    @_connection
     def get_element_by_id(
         self,
         model: Type[Any],
@@ -265,6 +282,7 @@ class PeeweeAdapter(BaseORMAdapter):
         """Get single element by ID (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
 
+    @_connection
     def create_element(
         self,
         model: Type[Any],
@@ -327,6 +345,7 @@ class PeeweeAdapter(BaseORMAdapter):
         """Create new element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
 
+    @_connection
     def update_element(
         self,
         model: Type[Any],
@@ -408,6 +427,7 @@ class PeeweeAdapter(BaseORMAdapter):
         """Update element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
 
+    @_connection
     def delete_element(
         self,
         model: Type[Any],
@@ -502,6 +522,7 @@ class PeeweeAdapter(BaseORMAdapter):
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Database error") from exc
 
+    @_connection
     def restore_element(
         self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None
     ) -> bool:

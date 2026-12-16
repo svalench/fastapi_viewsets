@@ -17,6 +17,10 @@ hide:
 
 ---
 
+## New in 2.0
+
+[Build a product API](declarative.md) with separate write and read schemas, cursor pagination and custom actions. Existing users can [upgrade from 1.8](migration.md) and [check database performance](performance.md).
+
 ## Why fastapi-viewsets
 
 <div class="grid cards" markdown>

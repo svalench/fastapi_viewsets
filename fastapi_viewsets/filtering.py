@@ -122,7 +122,7 @@ def parse_ordering_param(
     Args:
         ordering: Raw ``?ordering=`` value, e.g. ``"-name,created_at"``.
         ordering_fields: Whitelist of fields that may be used. When
-            empty/None the whitelist is not enforced.
+            empty/None, the query parameter is ignored.
         default: Declarative default ordering used when ``ordering`` is
             empty or None.
 
@@ -145,7 +145,7 @@ def parse_ordering_param(
 
     tokens = [token.strip() for token in ordering.split(",") if token.strip()]
     for token in tokens:
-        field_name = token.lstrip("-").strip()
+        field_name = token.removeprefix("-")
         if allowed and field_name not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

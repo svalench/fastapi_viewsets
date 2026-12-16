@@ -44,7 +44,11 @@ No additional configuration on the viewset itself — the schema drives the beha
 | --- | --- | --- |
 | SQLAlchemy | `joinedload` (single query, FK side) | `selectinload` (two queries, collection side, no Cartesian product) |
 | Tortoise ORM | Native `prefetch_related()` for both | Native `prefetch_related()` |
-| Peewee | `.join()` for `select_related` | Not supported |
+| Peewee | Select both models, with LEFT JOIN for nullable foreign keys | Prefetch direct backrefs |
+
+## Returning related data after a write
+
+Set `RelatedConfig` on your output schema and use separate `create_model` and `update_model` schemas with scalar foreign keys. SQLAlchemy loads the related objects before closing the session. Peewee and Tortoise load the requested relations for the response. A separate `list_model` can omit those relations to keep the list query small.
 
 ## When to use which
 

@@ -130,7 +130,7 @@ items.register(methods=["LIST", "GET", "POST", "PATCH", "DELETE"])
 
 ### Keep method names and the `item` body parameter
 
-`register()` introspects `list`, `get_element`, `create_element`, `update_element`, `delete_element`. It also rewrites the `item.__annotation__` to `response_model` so the OpenAPI body schema stays consistent — use the same schema for request and response, or pre-validate inside the handler.
+`register()` introspects `list`, `get_element`, `create_element`, `update_element`, `delete_element`. It binds the selected operation schema to `item`. For data normalization, prefer [lifecycle hooks](declarative.md#customize-behavior) so the generated handler continues to apply permissions and scoping.
 
 ### Adding new query parameters is fine
 
@@ -149,7 +149,7 @@ For sync apps, the same pattern applies to `BaseViewset` — just drop the `asyn
 When you call `register()`:
 
 1. **Sorts methods** — `LIST` is registered before `GET` so FastAPI doesn't match the collection path against `/{id}`.
-2. **Patches annotations** — if the handler has an `item` parameter and `response_model` is set, the annotation is rewritten to your schema for OpenAPI consistency.
+2. **Patches annotations** — the `item` annotation uses the configured input schema for each operation.
 3. **Handles PUT vs PATCH** — both map to `update_element`, but `PATCH` passes `partial=True` (using `model_dump(exclude_unset=True)`).
 4. **Applies OAuth2** — if `protected_methods` includes a method and `oauth_protect` is provided, the token dependency is wired via `functools.partial`.
 5. **Adds routes** — `add_api_route()` is called with the computed endpoint path, response model, tags, and HTTP method.

@@ -14,6 +14,38 @@ Django REST Framework-style ViewSets for FastAPI — auto-generate CRUD endpoint
 
 **Documentation:** [https://svalench.github.io/fastapi_viewsets/](https://svalench.github.io/fastapi_viewsets/)
 
+## What's new in 2.0
+
+Define different schemas for writes and reads. Add collection or detail routes with `@action`. Use typed ranges and switch individual lists to cursor pagination. Existing constructor-based viewsets keep their offset pagination by default.
+
+[Upgrade from 1.8](https://svalench.github.io/fastapi_viewsets/migration/) · [Runnable product API](https://svalench.github.io/fastapi_viewsets/declarative/) · [Benchmark and transaction guide](https://svalench.github.io/fastapi_viewsets/performance/)
+
+```python
+from fastapi_viewsets import BaseViewset, ViewSetRouter, action
+
+
+class Products(BaseViewset):
+    endpoint = "/products"
+    model = Product
+    orm_adapter = db
+    response_model = ProductRead
+    create_model = update_model = ProductWrite
+    list_model = ProductSummary
+    pagination = "cursor"
+    ordering = ["id"]
+
+    @action(detail=False)
+    def currency(self):
+        return {"currency": "EUR", "unit": "cent"}
+
+
+router = ViewSetRouter()
+router.register(Products)
+app.include_router(router)
+```
+
+The [full example](https://svalench.github.io/fastapi_viewsets/declarative/) defines the models, database and FastAPI application.
+
 ## Why fastapi-viewsets
 
 - **DRF-style ergonomics** on top of FastAPI routers and dependency injection.
@@ -30,7 +62,7 @@ Django REST Framework-style ViewSets for FastAPI — auto-generate CRUD endpoint
 | `BaseViewset` / `AsyncBaseViewset` CRUD | Supported | Supported (`AsyncBaseViewset`) | Supported via adapter + async session | Supported via adapter |
 | `limit` / `offset` on LIST | Supported | Supported | Supported | Supported |
 | OAuth2 on selected methods (`register`) | Supported | Supported | Supported | Supported |
-| Declarative eager loading (`select_related` / `prefetch_related`) | Supported | Supported | Supported (`prefetch_related`) | Supported (`select_related`) |
+| Declarative eager loading (`select_related` / `prefetch_related`) | Supported | Supported | Supported (`prefetch_related`) | Supported (joins and backrefs) |
 | `search` query on LIST (server-side) | Supported | Supported | Supported | Supported |
 | Declarative ordering / advanced filters | Supported | Supported | Supported | Supported |
 
@@ -363,7 +395,7 @@ posts = AsyncBaseViewset(
 - `select_related` — `joinedload` in SQLAlchemy (single query, FK side).  
 - `prefetch_related` — `selectinload` in SQLAlchemy (two queries, collection side, no Cartesian product).  
 - Tortoise ORM uses its native `prefetch_related()` for both lists.  
-- Peewee uses `.join()` for `select_related`.
+- Peewee selects joined models, preserves nullable foreign keys and prefetches backrefs.
 
 You can also override the config per-call when using the low-level utilities directly:
 
@@ -461,11 +493,11 @@ Notes:
 - `PATCH` uses `model_dump(exclude_unset=True)` internally, so unset
   fields are no longer overwritten with defaults. Since v1.5.2 the PATCH
   body is validated against an auto-generated all-optional variant of
-  your `response_model`, so partial bodies pass validation even when the
+  your update schema by default, so partial bodies pass validation even when the
   schema has required fields, and an explicit JSON `null` clears a
   nullable column.
 - `PUT` replaces exactly the fields present in the payload; model
-  columns that are not part of the `response_model` are left untouched.
+  columns outside the update schema are left untouched.
 - `POST` never sends an explicit `NULL` primary key to the database —
   `id: Optional[int] = None` in the schema is safe on every adapter.
 - Integrity violations (e.g. duplicate unique values) return
@@ -603,9 +635,8 @@ Key points when overriding:
 - **Keep the method names and the `item` body parameter.** `register()`
   introspects `list`, `get_element`, `create_element`,
   `update_element`, `delete_element`. It also rewrites the
-  ``item.__annotation__`` to `response_model` so the OpenAPI body
-  schema stays consistent — use the same schema for request and
-  response, or pre-validate inside the handler.
+  `item` annotation to the selected create, update or patch schema.
+  Each operation can use its own input contract.
 - **Adding new query parameters is fine** (`search`, `order_by`,
   filters, etc.); FastAPI picks them up automatically.
 - **Manage your own session lifecycle** in overrides (`try/finally` +
@@ -856,7 +887,7 @@ Released: server-side `search` (v1.5.0), declarative ordering and advanced filte
 From the repository root (see `pytest.ini`):
 
 ```bash
-python -m pip install -e ".[test]"
+python -m pip install -e ".[test,tortoise,peewee,lint,docs]"
 pytest
 ```
 
