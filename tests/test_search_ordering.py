@@ -390,7 +390,7 @@ class TestTortoiseSearchOrdering:
 
 
 class TestPeeweeSearchOrdering:
-    def test_peewee_search_ordering_filters(self):
+    def test_peewee_search_ordering_filters(self, request):
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
 
@@ -407,6 +407,7 @@ class TestPeeweeSearchOrdering:
             age = IntegerField(null=True)
 
         PUser._meta.database = adapter.database
+        request.addfinalizer(adapter.close)
         PUser.create_table()
         try:
             PUser.create(username="Alpha", status="active", age=30)

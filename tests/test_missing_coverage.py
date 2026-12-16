@@ -217,7 +217,7 @@ class TestMissingCoverage:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_get_list_queryset(self):
+    def test_peewee_adapter_get_list_queryset(self, request):
         """Test Peewee adapter get_list_queryset."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -230,6 +230,7 @@ class TestMissingCoverage:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data
@@ -250,7 +251,7 @@ class TestMissingCoverage:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_get_element_by_id(self):
+    def test_peewee_adapter_get_element_by_id(self, request):
         """Test Peewee adapter get_element_by_id."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -264,6 +265,7 @@ class TestMissingCoverage:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data
@@ -294,7 +296,7 @@ class TestMissingCoverage:
         except ImportError:
             pytest.skip("Peewee not available")
     
-    def test_peewee_adapter_delete_element(self):
+    def test_peewee_adapter_delete_element(self, request):
         """Test Peewee adapter delete_element."""
         try:
             from fastapi_viewsets.orm.peewee_adapter import PeeweeAdapter
@@ -308,6 +310,7 @@ class TestMissingCoverage:
                 name = CharField()
             
             TestModel._meta.database = adapter.database
+            request.addfinalizer(adapter.close)
             TestModel.create_table()
             
             # Create test data
