@@ -1,23 +1,24 @@
 """Base abstract class for ORM adapters."""
 
 from abc import ABC, abstractmethod
-from typing import Optional, Dict, Any, Tuple, Union, Type, TypeVar, List, Callable
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type, TypeVar, Union
 
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
 # Type variable for ORM models
-ModelType = TypeVar('ModelType')
+ModelType = TypeVar("ModelType")
 
 
 class BaseORMAdapter(ABC):
     """Abstract base class for ORM adapters.
-    
+
     This class defines the interface that all ORM adapters must implement
     to work with fastapi_viewsets. Each ORM (SQLAlchemy, Tortoise, Peewee)
     should have its own adapter implementation.
     """
-    
+
     supports_nested = False
+    supports_write_context = False
 
     def validate_nested_parent(self, model, field, parent_model):
         """Validate a declared ORM relation, when relation metadata is available."""
@@ -66,47 +67,53 @@ class BaseORMAdapter(ABC):
         if config.mode == "boolean" and "bool" not in kind:
             raise ValueError("boolean soft deletion requires a boolean column")
         if config.mode == "timestamp":
-            if not any(name in kind for name in ("datetime", "timestamp")) or not column.get("nullable"):
+            if not any(name in kind for name in ("datetime", "timestamp")) or not column.get(
+                "nullable"
+            ):
                 raise ValueError("timestamp soft deletion requires a nullable datetime column")
 
-    def restore_element(self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None) -> bool:
+    def restore_element(
+        self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None
+    ) -> bool:
         """Restore a deleted row; optional for third-party adapters."""
         raise NotImplementedError("This ORM adapter does not support restoration")
 
-    async def restore_element_async(self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None) -> bool:
+    async def restore_element_async(
+        self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None
+    ) -> bool:
         """Restore a deleted row using an async-capable adapter."""
         raise NotImplementedError("This ORM adapter does not support async restoration")
 
     @abstractmethod
     def get_session(self) -> Any:
         """Get synchronous database session.
-        
+
         Returns:
             Database session object (type depends on ORM)
         """
         pass
-    
+
     @abstractmethod
     def get_async_session(self) -> Any:
         """Get asynchronous database session.
-        
+
         Returns:
             Async database session object (type depends on ORM)
-            
+
         Raises:
             NotImplementedError: If async operations are not supported
         """
         pass
-    
+
     @abstractmethod
     def get_base(self) -> Type:
         """Get base class for ORM models.
-        
+
         Returns:
             Base class that models should inherit from
         """
         pass
-    
+
     @abstractmethod
     def get_list_queryset(
         self,
@@ -122,7 +129,7 @@ class BaseORMAdapter(ABC):
         filters: Optional[Dict[str, Tuple[str, Any]]] = None,
     ) -> List[ModelType]:
         """Get list of elements from database with pagination support (synchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Database session factory function
@@ -134,12 +141,12 @@ class BaseORMAdapter(ABC):
             search_fields: Fields to search across
             ordering: Ordering tokens, e.g. ["-name", "created_at"]
             filters: Mapping field -> (operator, value) for filtering
-            
+
         Returns:
             List of model instances
         """
         pass
-    
+
     @abstractmethod
     async def get_list_queryset_async(
         self,
@@ -155,7 +162,7 @@ class BaseORMAdapter(ABC):
         filters: Optional[Dict[str, Tuple[str, Any]]] = None,
     ) -> List[ModelType]:
         """Get list of elements from database with pagination support (asynchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Async database session factory function
@@ -167,12 +174,12 @@ class BaseORMAdapter(ABC):
             search_fields: Fields to search across
             ordering: Ordering tokens, e.g. ["-name", "created_at"]
             filters: Mapping field -> (operator, value) for filtering
-            
+
         Returns:
             List of model instances
         """
         pass
-    
+
     @abstractmethod
     def get_element_by_id(
         self,
@@ -183,20 +190,20 @@ class BaseORMAdapter(ABC):
         prefetch_related: Optional[List[str]] = None,
     ) -> ModelType:
         """Get single element by ID from database (synchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Database session factory function
             id: Element ID to retrieve
-            
+
         Returns:
             Model instance
-            
+
         Raises:
             HTTPException: If element not found
         """
         pass
-    
+
     @abstractmethod
     async def get_element_by_id_async(
         self,
@@ -207,64 +214,58 @@ class BaseORMAdapter(ABC):
         prefetch_related: Optional[List[str]] = None,
     ) -> ModelType:
         """Get single element by ID from database (asynchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Async database session factory function
             id: Element ID to retrieve
-            
+
         Returns:
             Model instance
-            
+
         Raises:
             HTTPException: If element not found
         """
         pass
-    
+
     @abstractmethod
     def create_element(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        data: Dict[str, Any]
+        self, model: Type[ModelType], db_session: Callable[[], Any], data: Dict[str, Any]
     ) -> ModelType:
         """Create new element in database (synchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Database session factory function
             data: Dictionary with data for new element
-            
+
         Returns:
             Created model instance
-            
+
         Raises:
             HTTPException: If creation fails
         """
         pass
-    
+
     @abstractmethod
     async def create_element_async(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        data: Dict[str, Any]
+        self, model: Type[ModelType], db_session: Callable[[], Any], data: Dict[str, Any]
     ) -> ModelType:
         """Create new element in database (asynchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Async database session factory function
             data: Dictionary with data for new element
-            
+
         Returns:
             Created model instance
-            
+
         Raises:
             HTTPException: If creation fails
         """
         pass
-    
+
     @abstractmethod
     def update_element(
         self,
@@ -272,26 +273,26 @@ class BaseORMAdapter(ABC):
         db_session: Callable[[], Any],
         id: Union[int, str],
         data: Dict[str, Any],
-        partial: bool = False
+        partial: bool = False,
     ) -> ModelType:
         """Update element in database (synchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Database session factory function
             id: Element ID to update
             data: Dictionary with data to update
-            partial: If True, update only provided fields (PATCH). 
+            partial: If True, update only provided fields (PATCH).
                     If False, replace all fields (PUT).
-            
+
         Returns:
             Updated model instance
-            
+
         Raises:
             HTTPException: If update fails or element not found
         """
         pass
-    
+
     @abstractmethod
     async def update_element_async(
         self,
@@ -299,79 +300,72 @@ class BaseORMAdapter(ABC):
         db_session: Callable[[], Any],
         id: Union[int, str],
         data: Dict[str, Any],
-        partial: bool = False
+        partial: bool = False,
     ) -> ModelType:
         """Update element in database (asynchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Async database session factory function
             id: Element ID to update
             data: Dictionary with data to update
-            partial: If True, update only provided fields (PATCH). 
+            partial: If True, update only provided fields (PATCH).
                     If False, replace all fields (PUT).
-            
+
         Returns:
             Updated model instance
-            
+
         Raises:
             HTTPException: If update fails or element not found
         """
         pass
-    
+
     @abstractmethod
     def delete_element(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        id: Union[int, str]
+        self, model: Type[ModelType], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element from database by ID (synchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Database session factory function
             id: Element ID to delete
-            
+
         Returns:
             True if deletion was successful
-            
+
         Raises:
             HTTPException: If deletion fails or element not found
         """
         pass
-    
+
     @abstractmethod
     async def delete_element_async(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        id: Union[int, str]
+        self, model: Type[ModelType], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element from database by ID (asynchronous).
-        
+
         Args:
             model: ORM model class
             db_session: Async database session factory function
             id: Element ID to delete
-            
+
         Returns:
             True if deletion was successful
-            
+
         Raises:
             HTTPException: If deletion fails or element not found
         """
         pass
-    
+
     @abstractmethod
     def get_model_columns(self, model: Type[ModelType]) -> Dict[str, Any]:
         """Get model column information.
-        
+
         Args:
             model: ORM model class
-            
+
         Returns:
             Dictionary with column information (name, nullable, primary_key, etc.)
         """
         pass
-

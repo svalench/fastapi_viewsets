@@ -74,9 +74,14 @@ _CURRENT_PARENT: ContextVar[Optional[_ParentContext]] = ContextVar("viewset_pare
 class _NestedMixin:
     """Shared integration for synchronous and asynchronous viewsets."""
 
+    model: type
+    orm_adapter: Any
+    soft_delete: Optional[SoftDeleteConfig]
+    db_session: Any
+
     def _configure_nested(self, nested: Optional[NestedConfig]) -> None:
         self.nested = nested
-        self._nested_models = {}
+        self._nested_models: dict[type, type] = {}
         if nested is None:
             return
         if not isinstance(nested, NestedConfig):
@@ -98,6 +103,7 @@ class _NestedMixin:
         self.orm_adapter.validate_nested_parent(self.model, self._nested_field, nested.parent_model)
 
     def _parent_lookup_args(self, request: Request):
+        assert self.nested is not None and self.nested.path_param is not None
         raw = request.path_params.get(self.nested.path_param)
         try:
             parent_id = self._parent_id_adapter.validate_python(raw)
@@ -107,7 +113,7 @@ class _NestedMixin:
                 for error in exc.errors()
             ]
             raise RequestValidationError(errors) from exc
-        options = {}
+        options: dict[str, Any] = {}
         if self.nested.parent_soft_delete is not None:
             options["soft_delete"] = self.nested.parent_soft_delete
         return self.nested.parent_model, self.db_session, parent_id, options
@@ -151,7 +157,7 @@ class _NestedMixin:
         return context
 
     def _orm_options(self) -> dict[str, Any]:
-        options = {}
+        options: dict[str, Any] = {}
         if self.soft_delete is not None:
             options["soft_delete"] = self.soft_delete
         if self.nested is not None:
@@ -163,7 +169,7 @@ class _NestedMixin:
         if cached is not None:
             return cached
         bindings = []
-        fields = {}
+        fields: dict[str, Any] = {}
         for name, info in model.model_fields.items():
             if name not in self._nested_aliases:
                 continue
@@ -199,12 +205,13 @@ class _NestedMixin:
                 data[key] = parent_id
             return data
 
+        validators: dict[str, Any] = {
+            "_bind_nested_parent": model_validator(mode="before")(bind_parent)
+        }
         nested_model = create_model(
             f"{model.__name__}Nested",
             __base__=model,
-            __validators__={
-                "_bind_nested_parent": model_validator(mode="before")(classmethod(bind_parent))
-            },
+            __validators__=validators,
             **fields,
         )
         self._nested_models[model] = nested_model

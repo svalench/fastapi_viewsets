@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, ClassVar, Dict, List, Optional, Sequence, Type, Union
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Type
 
 from fastapi import HTTPException, Request
 from pydantic import AliasChoices, BaseModel, create_model, model_validator
 from starlette import status
 
+from fastapi_viewsets.nested import _NestedMixin
 from fastapi_viewsets.permissions_state import get_user_model
 
 
@@ -118,7 +119,7 @@ class IsOwner(BasePermission):
         return {field: pk}
 
 
-class _PermissionsMixin:
+class _PermissionsMixin(_NestedMixin):
     """Интеграция permission_classes в CRUD и scope."""
 
     permission_classes: ClassVar[Sequence[Type[BasePermission]]] = ()
@@ -181,7 +182,9 @@ class _PermissionsMixin:
                 )
             self._resolved_owner_field = matches[0]
 
-        canonical, aliases = self.orm_adapter.get_nested_field(self.model, self._resolved_owner_field)
+        canonical, aliases = self.orm_adapter.get_nested_field(
+            self.model, self._resolved_owner_field
+        )
         self._resolved_owner_field = canonical
         self._owner_aliases = aliases
 
@@ -214,7 +217,7 @@ class _PermissionsMixin:
         return scope
 
     def _orm_options(self, request: Optional[Request] = None) -> Dict[str, Any]:
-        options = super()._orm_options()  # type: ignore[misc]
+        options = super()._orm_options()
         permission_scope = self._permission_scope(request)
         if permission_scope:
             existing = dict(options.get("scope") or {})
@@ -239,8 +242,8 @@ class _PermissionsMixin:
         if cached is not None:
             return cached
 
-        fields = {}
-        bindings: list[tuple[set[str], str]] = []
+        fields: dict[str, Any] = {}
+        bindings: list[tuple[set[Any], Any]] = []
         for name, info in model.model_fields.items():
             if name not in self._owner_aliases:
                 continue
@@ -269,10 +272,11 @@ class _PermissionsMixin:
                 data.pop(key, None)
             return data
 
+        validators: dict[str, Any] = {"_strip_owner": model_validator(mode="before")(strip_owner)}
         patched = create_model(
             f"{model.__name__}Owned",
             __base__=model,
-            __validators__={"_strip_owner": model_validator(mode="before")(classmethod(strip_owner))},
+            __validators__=validators,
             **fields,
         )
         self._permission_models[model] = patched

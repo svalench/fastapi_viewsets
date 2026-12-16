@@ -8,16 +8,19 @@ collected here as a mixin to avoid two divergent copies.
 from __future__ import annotations
 
 import functools
+import inspect
 import types
 from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any, Callable, Dict, List, Optional, Type
 
-from fastapi import Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, create_model, field_validator
 
 from fastapi_viewsets.constants import MAP_METHODS
+from fastapi_viewsets.filtering import ListConfig
+from fastapi_viewsets.permissions import _PermissionsMixin
 
 # Routing order matters: routes without path parameters must be added
 # before routes that use them, otherwise FastAPI may match LIST against
@@ -70,7 +73,7 @@ def _build_partial_model(model: Type[BaseModel]) -> Type[BaseModel]:
         )(staticmethod(decorator.func))
     partial = create_model(
         f"{model.__name__}Patch",
-        __config__=dict(model.model_config),
+        __config__=model.model_config.copy(),
         __validators__=validators,
         **fields,
     )
@@ -114,7 +117,12 @@ def _clone_bound_method(bound: Any, annotation_overrides: Dict[str, Any]) -> Any
     return types.MethodType(new_func, bound.__self__)
 
 
-class _RegisterMixin:
+class OperationStatus(BaseModel):
+    status: bool
+    text: str
+
+
+class _RegisterMixin(_PermissionsMixin, APIRouter):
     """Mixin providing :meth:`register` for CRUD endpoint wiring.
 
     Subclasses are expected to expose ``self.endpoint``, ``self.tags``,
@@ -124,6 +132,16 @@ class _RegisterMixin:
     """
 
     ALLOWED_METHODS: List[str]
+    allowed_methods: Optional[list[str]] = None
+    endpoint: Optional[str] = None
+    create_model: Optional[Type[BaseModel]] = None
+    update_model: Optional[Type[BaseModel]] = None
+    patch_model: Optional[Type[BaseModel]] = None
+    _registered_methods: set[str]
+    _registered_actions: set[tuple[str, str]]
+    _config: ListConfig
+    _cursor: bool
+    _types: dict[str, Any]
 
     def register(
         self,
@@ -152,13 +170,23 @@ class _RegisterMixin:
         protected_methods = list(protected_methods or [])
 
         if methods is None:
-            methods = list(self.ALLOWED_METHODS)
-        if not isinstance(methods, Iterable):
-            raise ValueError(
-                'methods must be List of methods (e.g. ["GET"])'
+            methods = list(
+                self.allowed_methods if self.allowed_methods is not None else self.ALLOWED_METHODS
             )
+        if not isinstance(methods, Iterable):
+            raise ValueError('methods must be List of methods (e.g. ["GET"])')
 
-        methods = list(methods)
+        if isinstance(methods, str):
+            raise ValueError("methods must be a list of logical actions")
+        methods = list(dict.fromkeys(methods))
+        if self.allowed_methods is not None:
+            allowed = set(self.allowed_methods)
+            if self.soft_delete and "DELETE" in allowed:
+                allowed.add("RESTORE")
+            if set(methods) - allowed:
+                raise ValueError("methods exceeds allowed_methods")
+        if set(methods) - set(MAP_METHODS) - {"RESTORE"}:
+            raise ValueError(f"Unknown method: {set(methods) - set(MAP_METHODS)}")
         soft_delete = getattr(self, "soft_delete", None)
         if soft_delete is not None:
             if "DELETE" in methods and "RESTORE" not in methods:
@@ -175,12 +203,16 @@ class _RegisterMixin:
             key=lambda m: _METHOD_ORDER.index(m) if m in _METHOD_ORDER else len(_METHOD_ORDER),
         )
 
+        from fastapi_viewsets.routing import register_actions
+
+        register_actions(self, auth_dependency, oauth_protect, protected_methods)
         for method in sorted_methods:
-            spec = _RESTORE_SPEC if method == "RESTORE" else MAP_METHODS.get(method)
+            if method in self._registered_methods:
+                continue
+            spec: Any = _RESTORE_SPEC if method == "RESTORE" else MAP_METHODS.get(method)
             if not spec:
                 raise ValueError(
-                    f"Unknown method: {method}. "
-                    f"Allowed methods: {list(MAP_METHODS.keys())}"
+                    f"Unknown method: {method}. " f"Allowed methods: {list(MAP_METHODS.keys())}"
                 )
 
             handler = getattr(self, spec["method"])
@@ -191,12 +223,16 @@ class _RegisterMixin:
             # (which would leak this viewset's schema into other
             # viewsets). PATCH gets an all-optional partial model so
             # clients may send any subset of fields.
-            if self.response_model is not None and "item" in getattr(
+            if (self.create_model or self.update_model or self.patch_model) and "item" in getattr(
                 handler, "__annotations__", {}
             ):
-                body_model = self.response_model
-                if spec["http_method"] == "PATCH":
-                    body_model = _build_partial_model(self.response_model)
+                body_model = self.create_model if method == "POST" else self.update_model
+                if method == "PATCH":
+                    body_model = self.patch_model or (
+                        _build_partial_model(body_model) if body_model else None
+                    )
+                if body_model is None:
+                    raise ValueError(f"Provide a body schema for {method}")
                 if getattr(self, "nested", None) is not None:
                     body_model = self._nested_body_model(body_model)
                 if getattr(self, "_resolved_owner_field", None):
@@ -209,19 +245,46 @@ class _RegisterMixin:
             # PUT vs PATCH share an underlying handler but differ in the
             # ``partial`` flag.
             if spec["method"] == "update_element":
-                handler = functools.partial(
-                    handler, partial=method == "PATCH"
-                )
+                handler = functools.partial(handler, partial=method == "PATCH")
                 handler.__doc__ = original_doc
 
             if method in protected_methods and oauth_protect is not None:
                 handler = functools.partial(handler, token=Depends(oauth_protect))
                 handler.__doc__ = original_doc
 
+            if method == "LIST" and "limit" in inspect.signature(handler).parameters:
+                handler = functools.partial(handler)
+                handler.__doc__ = original_doc
+                params = []
+                for param in inspect.signature(handler).parameters.values():
+                    if param.name == "offset" and self._cursor:
+                        continue
+                    if param.name == "limit" and (
+                        self._cursor
+                        or self._config.page_size != 10
+                        or self._config.max_page_size != 10000
+                    ):
+                        param = param.replace(
+                            default=Query(
+                                self._config.page_size,
+                                ge=int(self._cursor),
+                                le=self._config.max_page_size,
+                            )
+                        )
+                    params.append(param)
+                vars(handler)["__signature__"] = inspect.signature(handler).replace(
+                    parameters=params
+                )
+
             if isinstance(handler, functools.partial):
+                if spec["method"] == "update_element":
+                    signature = inspect.signature(handler)
+                    vars(handler)["__signature__"] = signature.replace(
+                        parameters=[p for p in signature.parameters.values() if p.name != "partial"]
+                    )
                 # Older FastAPI resolves postponed annotations using the
                 # callable's globals. A partial does not expose them itself.
-                handler.__globals__ = handler_globals
+                vars(handler)["__globals__"] = handler_globals
 
             endpoint = (self.endpoint or "") + spec.get("path", "")
             response_model = self._build_response_model(spec)
@@ -242,12 +305,18 @@ class _RegisterMixin:
                 endpoint,
                 handler,
                 response_model=response_model,
-                tags=self.tags,
+                responses={
+                    400: {"description": "Invalid request"},
+                    403: {"description": "Permission denied"},
+                    404: {"description": "Object not found"},
+                    409: {"description": "Database constraint conflict"},
+                },
                 methods=[spec["http_method"]],
                 name=route_name,
                 openapi_extra=openapi_extra,
                 dependencies=dependencies,
             )
+            self._registered_methods.add(method)
 
     # --- helpers ---------------------------------------------------
 
@@ -259,47 +328,45 @@ class _RegisterMixin:
         whitelisted ``ListConfig.filters`` fields (and their ``__op``
         variants) explicitly via ``openapi_extra``.
         """
-        if not spec.get("is_list") or self.response_model is None:
+        if not spec.get("is_list"):
             return None
+        from fastapi_viewsets.filtering import FILTER_OPS
 
-        from fastapi_viewsets.filtering import FILTER_OPS, get_list_config
-
-        config = get_list_config(self.response_model)
-        if not config.filters:
-            return None
-
-        parameters: List[Dict[str, Any]] = []
-        for field_name in config.filters:
+        parameters = []
+        if self._cursor:
             parameters.append(
                 {
-                    "name": field_name,
+                    "name": "cursor",
                     "in": "query",
                     "required": False,
                     "schema": {"type": "string"},
-                    "description": f"Exact-match filter on `{field_name}`.",
+                    "description": "Previous next_cursor",
                 }
             )
-            for op in FILTER_OPS:
+        for name in self._config.filters:
+            adapter = self._types.get(name)
+            schema = adapter.json_schema() if adapter else {"type": "string"}
+            for op in ("eq", *FILTER_OPS):
                 parameters.append(
                     {
-                        "name": f"{field_name}__{op}",
+                        "name": name if op == "eq" else f"{name}__{op}",
                         "in": "query",
                         "required": False,
-                        "schema": {"type": "string"},
-                        "description": f"Comparison filter `{op}` on `{field_name}`.",
+                        "schema": schema if op != "in" else {"type": "string"},
+                        "description": "Comma-separated values" if op == "in" else f"{name} ({op})",
                     }
                 )
-        return {"parameters": parameters}
+        return {"parameters": parameters} if parameters else None
 
     def _build_response_model(self, spec):
-        """Compute the FastAPI ``response_model`` for a given method spec."""
-        if spec.get("http_method") == "DELETE" or spec.get("method") == "restore_element":
-            return None
-        if self.response_model is None:
-            return None
+        if spec["http_method"] == "DELETE" or spec["method"] == "restore_element":
+            return OperationStatus
         if spec.get("is_list"):
-            return List[self.response_model]
-        return self.response_model
+            if self._cursor:
+                return self._page_schema
+            schema = self.get_response_model("LIST")
+            return List[schema] if schema else None
+        return self.get_response_model(spec["http_method"])
 
     def _build_route_name(self, method: str) -> str:
         """Build a stable route name for OpenAPI/url_path_for."""

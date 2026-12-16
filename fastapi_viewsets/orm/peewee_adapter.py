@@ -1,108 +1,147 @@
 """Peewee ORM adapter implementation."""
 
-from typing import Optional, Dict, Any, Tuple, Union, Type, TypeVar, List, Callable, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple, Type, Union
+
 from fastapi import HTTPException
 from starlette import status
 
-from fastapi_viewsets.orm.base import BaseORMAdapter, ModelType
+from fastapi_viewsets.filtering import iter_filters
+from fastapi_viewsets.orm.base import BaseORMAdapter
 from fastapi_viewsets.soft_delete import SoftDeleteConfig
 
 if TYPE_CHECKING:
     from peewee import Database
 
 try:
-    from peewee import Model, Database, DoesNotExist, IntegrityError as PeeweeIntegrityError
+    from peewee import Database, DoesNotExist, Model
+    from peewee import IntegrityError as PeeweeIntegrityError
+
     PEEWEE_AVAILABLE = True
 except ImportError:
     PEEWEE_AVAILABLE = False
-    Model = None
-    Database = None  # type: ignore
+    Database = None
 
 
 class PeeweeAdapter(BaseORMAdapter):
     """Peewee ORM adapter implementation."""
-    
+
     supports_soft_delete = True
     supports_nested = True
+    supports_write_context = True
 
-    def __init__(
-        self,
-        database_url: str,
-        database: Optional[Any] = None
-    ):
+    def __init__(self, database_url: str, database: Optional[Any] = None):
         """Initialize Peewee adapter.
-        
+
         Args:
             database_url: Database connection URL
             database: Pre-configured Peewee database instance (optional)
         """
         if not PEEWEE_AVAILABLE:
-            raise ImportError(
-                "Peewee is not installed. Please install it with: pip install peewee"
-            )
-        
+            raise ImportError("Peewee is not installed. Please install it with: pip install peewee")
+
         self.database_url = database_url
         self.database = database
         self._parse_database_url()
-    
+
     def _parse_database_url(self):
         """Parse database URL and create Peewee database instance."""
         if self.database:
             return
-        
+
         # Parse database URL
-        if self.database_url.startswith('sqlite:///'):
+        if self.database_url.startswith("sqlite:///"):
             from peewee import SqliteDatabase
-            db_path = self.database_url.replace('sqlite:///', '')
+
+            db_path = self.database_url.replace("sqlite:///", "")
             self.database = SqliteDatabase(db_path)
-        elif self.database_url.startswith('postgresql://') or self.database_url.startswith('postgres://'):
-            from playhouse.postgres_ext import PostgresqlDatabase
+        elif self.database_url.startswith("postgresql://") or self.database_url.startswith(
+            "postgres://"
+        ):
             # Parse postgresql://user:password@host:port/database
             import re
-            match = re.match(r'postgres(ql)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)', self.database_url)
+
+            from playhouse.postgres_ext import PostgresqlDatabase
+
+            match = re.match(
+                r"postgres(ql)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", self.database_url
+            )
             if match:
                 user, password, host, port, database = match.groups()[1:]
-                self.database = PostgresqlDatabase(database, user=user, password=password, host=host, port=int(port))
+                self.database = PostgresqlDatabase(
+                    database, user=user, password=password, host=host, port=int(port)
+                )
             else:
                 raise ValueError(f"Invalid PostgreSQL URL format: {self.database_url}")
-        elif self.database_url.startswith('mysql://'):
-            from peewee import MySQLDatabase
+        elif self.database_url.startswith("mysql://"):
             import re
-            match = re.match(r'mysql://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)', self.database_url)
+
+            from peewee import MySQLDatabase
+
+            match = re.match(r"mysql://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", self.database_url)
             if match:
                 user, password, host, port, database = match.groups()
-                self.database = MySQLDatabase(database, user=user, password=password, host=host, port=int(port))
+                self.database = MySQLDatabase(
+                    database, user=user, password=password, host=host, port=int(port)
+                )
             else:
                 raise ValueError(f"Invalid MySQL URL format: {self.database_url}")
         else:
             raise ValueError(f"Unsupported database URL: {self.database_url}")
-    
+
     def get_session(self):
         """Get synchronous database session.
-        
+
         Returns:
             Peewee database instance (acts as session)
         """
         return self.database
-    
+
     def get_async_session(self):
         """Get asynchronous database session.
-        
+
         Note: Peewee is sync-only, so this raises NotImplementedError.
         """
-        raise NotImplementedError(
-            "Peewee ORM is sync-only. Use get_session() instead."
-        )
-    
+        raise NotImplementedError("Peewee ORM is sync-only. Use get_session() instead.")
+
     def get_base(self) -> Type:
         """Get Peewee base model class."""
         if not PEEWEE_AVAILABLE:
             raise ImportError("Peewee is not installed")
         return Model
-    
+
+    def _hydrate(self, model, instance, relations):
+        if not relations:
+            return instance
+        return self.get_element_by_id(model, self.get_session, instance.id, *relations)
+
+    def close(self):
+        """Close the current thread's connection."""
+        if not self.database.is_closed():
+            self.database.close()
+
+    @staticmethod
+    def _join_relations(model, query, relations):
+        from peewee import JOIN
+
+        for name in dict.fromkeys(relations or ()):
+            fk = getattr(model, name)
+            target = fk.rel_model.alias()
+            join = JOIN.LEFT_OUTER if fk.null else JOIN.INNER
+            query = query.select_extend(target).join_from(
+                model, target, join, on=fk == getattr(target, fk.rel_field.name), attr=name
+            )
+        return query
+
+    @staticmethod
+    def _prefetch(model, query, relations):
+        from peewee import prefetch
+
+        children = [getattr(model, name).rel_model.select() for name in relations]
+        return prefetch(query, *children)
+
     def get_list_queryset(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
         offset: Optional[int] = None,
@@ -115,20 +154,19 @@ class PeeweeAdapter(BaseORMAdapter):
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
-    ) -> List[ModelType]:
+        cursor_values: Optional[List[Any]] = None,
+    ) -> List[Any]:
         """Get list of elements from database with pagination support (synchronous)."""
         if limit == 0:
             return []
-        
+
         queryset = self._scope_query(model, model.select(), scope)
         if soft_delete is not None:
             queryset = queryset.where(self._soft_delete_clause(model, soft_delete))
-        if select_related:
-            for rel_name in select_related:
-                related_model = getattr(model, rel_name).rel_model
-                queryset = queryset.join(related_model)
+        queryset = self._join_relations(model, queryset, select_related)
         if search and search_fields:
-            from peewee import Expression, OP, fn
+            from peewee import fn
+
             term = search.strip()
             clauses = [
                 fn.LOWER(getattr(model, field_name)).contains(term.lower())
@@ -140,7 +178,7 @@ class PeeweeAdapter(BaseORMAdapter):
                     combined = combined | clause
                 queryset = queryset.where(combined)
         if filters:
-            for field_name, (op, value) in filters.items():
+            for field_name, (op, value) in iter_filters(filters):
                 column = getattr(model, field_name)
                 if op == "eq":
                     queryset = queryset.where(column == value)
@@ -155,9 +193,7 @@ class PeeweeAdapter(BaseORMAdapter):
                 elif op == "lte":
                     queryset = queryset.where(column <= value)
                 elif op == "contains":
-                    queryset = queryset.where(
-                        fn.LOWER(column).contains(str(value).lower())
-                    )
+                    queryset = queryset.where(fn.LOWER(column).contains(str(value).lower()))
                 elif op == "in":
                     queryset = queryset.where(column << value)
         if ordering:
@@ -169,26 +205,34 @@ class PeeweeAdapter(BaseORMAdapter):
                     order_tokens.append(getattr(model, token).asc())
             if order_tokens:
                 queryset = queryset.order_by(*order_tokens)
+        if cursor_values:
+            from fastapi_viewsets.pagination import column_seek
+
+            queryset = queryset.where(column_seek(model, ordering, cursor_values))
         if offset:
             queryset = queryset.offset(offset)
         if limit is not None and limit > 0:
             queryset = queryset.limit(limit)
-        
+
+        if prefetch_related:
+            return self._prefetch(model, queryset, prefetch_related)
         return list(queryset)
-    
+
     async def get_list_queryset_async(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         limit: Optional[int] = None,
-        offset: Optional[int] = None
-    ) -> List[ModelType]:
+        offset: Optional[int] = None,
+        *args,
+        **kwargs,
+    ) -> List[Any]:
         """Get list of elements (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
-    
+
     def get_element_by_id(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
         select_related: Optional[List[str]] = None,
@@ -196,41 +240,41 @@ class PeeweeAdapter(BaseORMAdapter):
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
-    ) -> ModelType:
+    ) -> Any:
         """Get single element by ID from database (synchronous)."""
         try:
             queryset = self._scope_query(model, model.select(), scope)
             if soft_delete is not None:
                 queryset = queryset.where(self._soft_delete_clause(model, soft_delete))
-            if select_related:
-                for rel_name in select_related:
-                    related_model = getattr(model, rel_name).rel_model
-                    queryset = queryset.join(related_model)
-            return queryset.where(model.id == id).get()
+            queryset = self._join_relations(model, queryset, select_related)
+            queryset = queryset.where(model.id == id)
+            if prefetch_related:
+                rows = self._prefetch(model, queryset, prefetch_related)
+                if not rows:
+                    raise HTTPException(404, "Element not found")
+                return rows[0]
+            return queryset.get()
         except DoesNotExist:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Element with id {id} not found"
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
             )
-    
+
     async def get_element_by_id_async(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        id: Union[int, str]
-    ) -> ModelType:
+        self, model: Type[Any], db_session: Callable[[], Any], id: Union[int, str], *args, **kwargs
+    ) -> Any:
         """Get single element by ID (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
-    
+
     def create_element(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         data: Dict[str, Any],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
-    ) -> ModelType:
+        relations=None,
+    ) -> Any:
         """Create new element in database (synchronous)."""
         if scope is not None:
             data = self._scoped_data(model, data, scope, create=True)
@@ -244,45 +288,48 @@ class PeeweeAdapter(BaseORMAdapter):
             # Validate required fields
             required_fields = set()
             for field_name, field in model._meta.fields.items():
-                if (field.null is False and field_name != 'id'
-                        and not field.primary_key and field.default is None):
+                if (
+                    field.null is False
+                    and field_name != "id"
+                    and not field.primary_key
+                    and field.default is None
+                ):
                     required_fields.add(field_name)
-            
+
             provided_fields = {k for k, v in data.items() if v is not None}
+            for name, field in model._meta.fields.items():
+                if getattr(field, "object_id_name", None) in provided_fields:
+                    provided_fields.add(name)
             missing_fields = required_fields - provided_fields
             if missing_fields:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Missing required fields: {', '.join(missing_fields)}"
+                    detail=f"Missing required fields: {', '.join(missing_fields)}",
                 )
-            
+
             instance = model.create(**data)
-            return instance
+            return self._hydrate(model, instance, relations)
         except HTTPException:
             raise
-        except PeeweeIntegrityError as e:
+        except PeeweeIntegrityError:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Integrity error: a database constraint was violated"
+                detail="Integrity error: a database constraint was violated",
             )
-        except Exception as e:
+        except Exception:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Error creating element"
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Error creating element"
             )
-    
+
     async def create_element_async(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        data: Dict[str, Any]
-    ) -> ModelType:
+        self, model: Type[Any], db_session: Callable[[], Any], data: Dict[str, Any]
+    ) -> Any:
         """Create new element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
-    
+
     def update_element(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
         data: Dict[str, Any],
@@ -290,111 +337,141 @@ class PeeweeAdapter(BaseORMAdapter):
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
-    ) -> ModelType:
+        before_write=None,
+        relations=None,
+    ) -> Any:
         """Update element in database (synchronous)."""
-        try:
-            if soft_delete is not None or scope is not None:
-                query = self._scope_query(model, model.select(), scope).where(model.id == id)
-                if soft_delete is not None:
-                    query = query.where(self._soft_delete_clause(model, soft_delete))
-                    data = soft_delete.update_data(data)
+        from contextlib import nullcontext
+
+        transaction = model._meta.database.atomic() if before_write else nullcontext()
+        with transaction:
+            try:
+                if soft_delete is not None or scope is not None:
+                    query = self._scope_query(model, model.select(), scope).where(model.id == id)
+                    if soft_delete is not None:
+                        query = query.where(self._soft_delete_clause(model, soft_delete))
+                        data = soft_delete.update_data(data)
+                    if scope is not None:
+                        data = self._scoped_data(model, data, scope)
+                    instance = query.get()
+                else:
+                    instance = model.get_by_id(id)
+            except DoesNotExist:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
+                )
+
+            if before_write is not None:
+                data = before_write(self._hydrate(model, instance, relations))
                 if scope is not None:
                     data = self._scoped_data(model, data, scope)
-                instance = query.get()
-            else:
-                instance = model.get_by_id(id)
-        except DoesNotExist:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Element with id {id} not found"
-            )
-        
-        # Only write fields explicitly present in the payload; never
-        # touch the primary key. Explicit ``null`` values are honored.
-        pk_name = getattr(model._meta.primary_key, "name", "id")
-        data = {key: value for key, value in dict(data).items() if key != pk_name}
-        
-        if not data:
-            return instance
-        
-        for key, value in data.items():
-            setattr(instance, key, value)
-        
-        try:
-            if soft_delete is not None or scope is not None:
-                query = self._scope_query(model, model.update(**data), scope).where(model.id == id)
                 if soft_delete is not None:
-                    query = query.where(self._soft_delete_clause(model, soft_delete))
-                changed = query.execute()
-                if not changed:
-                    raise HTTPException(status_code=404, detail="Element not found")
-            else:
-                instance.save()
-        except PeeweeIntegrityError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Integrity error: a database constraint was violated",
-            ) from exc
-        return instance
-    
+                    data = soft_delete.update_data(data)
+            # Only write fields explicitly present in the payload; never
+            # touch the primary key. Explicit ``null`` values are honored.
+            pk_name = getattr(model._meta.primary_key, "name", "id")
+            data = {key: value for key, value in dict(data).items() if key != pk_name}
+
+            if not data:
+                return self._hydrate(model, instance, relations)
+
+            for key, value in data.items():
+                setattr(instance, key, value)
+
+            try:
+                if soft_delete is not None or scope is not None:
+                    query = self._scope_query(model, model.update(**data), scope).where(
+                        model.id == id
+                    )
+                    if soft_delete is not None:
+                        query = query.where(self._soft_delete_clause(model, soft_delete))
+                    changed = query.execute()
+                    if not changed:
+                        raise HTTPException(status_code=404, detail="Element not found")
+                else:
+                    instance.save()
+            except PeeweeIntegrityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Integrity error: a database constraint was violated",
+                ) from exc
+            return self._hydrate(model, instance, relations)
+
     async def update_element_async(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
         data: Dict[str, Any],
-        partial: bool = False
-    ) -> ModelType:
+        partial: bool = False,
+    ) -> Any:
         """Update element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
-    
+
     def delete_element(
         self,
-        model: Type[ModelType],
+        model: Type[Any],
         db_session: Callable[[], Any],
         id: Union[int, str],
         *,
         soft_delete: Optional[SoftDeleteConfig] = None,
         scope: Optional[Dict[str, Any]] = None,
+        before_write=None,
+        relations=None,
     ) -> bool:
         """Delete element from database by ID (synchronous)."""
-        if soft_delete is not None:
-            return self._change_deleted_state(model, id, soft_delete, restore=False, scope=scope)
-        try:
-            if scope is not None:
-                instance = self._scope_query(model, model.select(), scope).where(model.id == id).get()
-            else:
-                instance = model.get_by_id(id)
-            instance.delete_instance()
-            return True
-        except DoesNotExist:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Element with id {id} not found"
-            )
-        except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Error deleting element"
-            )
-    
+        from contextlib import nullcontext
+
+        transaction = model._meta.database.atomic() if before_write else nullcontext()
+        with transaction:
+            if before_write is not None:
+                row = self.get_element_by_id(
+                    model,
+                    db_session,
+                    id,
+                    *(relations or (None, None)),
+                    soft_delete=soft_delete,
+                    scope=scope,
+                )
+                before_write(row)
+            if soft_delete is not None:
+                return self._change_deleted_state(
+                    model, id, soft_delete, restore=False, scope=scope
+                )
+            try:
+                if before_write is not None:
+                    instance = row
+                elif scope is not None:
+                    instance = (
+                        self._scope_query(model, model.select(), scope).where(model.id == id).get()
+                    )
+                else:
+                    instance = model.get_by_id(id)
+                instance.delete_instance()
+                return True
+            except DoesNotExist:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND, detail=f"Element with id {id} not found"
+                )
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail="Error deleting element"
+                )
+
     async def delete_element_async(
-        self,
-        model: Type[ModelType],
-        db_session: Callable[[], Any],
-        id: Union[int, str]
+        self, model: Type[Any], db_session: Callable[[], Any], id: Union[int, str]
     ) -> bool:
         """Delete element (asynchronous) - not supported by Peewee."""
         raise NotImplementedError("Peewee ORM is sync-only")
-    
-    def get_model_columns(self, model: Type[ModelType]) -> Dict[str, Any]:
+
+    def get_model_columns(self, model: Type[Any]) -> Dict[str, Any]:
         """Get model column information."""
         columns = {}
         for field_name, field in model._meta.fields.items():
             columns[field_name] = {
-                'nullable': field.null,
-                'primary_key': field.primary_key,
-                'type': str(type(field).__name__)
+                "nullable": field.null,
+                "primary_key": field.primary_key,
+                "type": str(type(field).__name__),
             }
         return columns
 
@@ -425,7 +502,9 @@ class PeeweeAdapter(BaseORMAdapter):
         except Exception as exc:
             raise HTTPException(status_code=400, detail="Database error") from exc
 
-    def restore_element(self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None) -> bool:
+    def restore_element(
+        self, model, db_session, id, *, soft_delete: SoftDeleteConfig, scope=None
+    ) -> bool:
         return self._change_deleted_state(model, id, soft_delete, restore=True, scope=scope)
 
     def _scoped_data(self, model, data, scope, *, create=False):
@@ -482,15 +561,12 @@ class PeeweeAdapter(BaseORMAdapter):
     def validate_nested_parent(self, model, field, parent_model):
         _, aliases = self.get_nested_field(model, field)
         info = None
-        rel_name = field
         if field in model._meta.fields:
             info = model._meta.fields[field]
-            rel_name = field
         else:
             for name, candidate in model._meta.fields.items():
                 if name in aliases or getattr(candidate, "object_id_name", None) in aliases:
                     info = candidate
-                    rel_name = name
                     break
         if info is None:
             raise ValueError("nested foreign key must be an existing non-primary-key field")
